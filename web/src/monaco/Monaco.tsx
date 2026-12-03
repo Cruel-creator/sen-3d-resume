@@ -1,0 +1,305 @@
+// Chirag GP: the real Monte Carlo street circuit rebuilt from OpenStreetMap, with the career stops on the lap.
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Canvas, useFrame } from '@react-three/fiber'
+import { Environment, Sky } from '@react-three/drei'
+import * as THREE from 'three'
+import { bindKeyboard, setInput } from '../game/input'
+import { useGame } from '../game/store'
+import { Intro, Podium, Progress, RESUME_HREF, Radio, StopCard, Toast } from '../game/Overlay'
+import { quality } from './quality'
+import Post from './post'
+import { placeStops, StopGantries, type PlacedStop } from './stops'
+import { loadMonaco, type Monaco as MonacoData } from './data'
+import World from './World'
+import Landmarks from './landmarks'
+import Sound, { toggleSound, useSound } from './sound'
+import Drive, { CAM_MODES, SUN_DIR, tele, type CamMode } from './Drive'
+import './monaco.css'
+
+const fmt = (ms: number) => {
+  if (!ms) return '–:––.–––'
+  const m = Math.floor(ms / 60000)
+  const s = (ms % 60000) / 1000
+  return `${m}:${s.toFixed(3).padStart(6, '0')}`
+}
+
+/** Flags the scene as ready once a few frames have actually been drawn (shaders compiled, HDR in). */
+function Ready({ onReady }: { onReady: () => void }) {
+  const frames = useRef(0)
+  useFrame(() => {
+    if (++frames.current === 4) onReady()
+  })
+  return null
+}
+
+const CAM_LABEL: Record<CamMode, string> = { chase: 'Chase', onboard: 'Onboard', tv: 'TV', heli: 'Heli' }
+
+function Minimap({ m, stops }: { m: MonacoData; stops: PlacedStop[] }) {
+  const visited = useGame((g) => g.visited)
+  const dot = useRef<SVGCircleElement>(null)
+  const { d, vb } = useMemo(() => {
+    const pts = m.track.pts
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+    for (const p of pts) {
+      minX = Math.min(minX, p.x)
+      maxX = Math.max(maxX, p.x)
+      minZ = Math.min(minZ, p.z)
+      maxZ = Math.max(maxZ, p.z)
+    }
+    const pad = 40
+    const path = pts.filter((_, i) => i % 6 === 0).map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(0)} ${p.z.toFixed(0)}`).join(' ') + 'Z'
+    return { d: path, vb: `${minX - pad} ${minZ - pad} ${maxX - minX + pad * 2} ${maxZ - minZ + pad * 2}` }
+  }, [m])
+  useEffect(() => {
+    let raf = 0
+    const tick = () => {
+      dot.current?.setAttribute('cx', tele.x.toFixed(1))
+      dot.current?.setAttribute('cy', tele.z.toFixed(1))
+      raf = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => cancelAnimationFrame(raf)
+  }, [])
+  const sf = m.track.pts[0]
+  return (
+    <svg className="mc-map" viewBox={vb} aria-label="Circuit map">
+      <path d={d} className="mc-map-track" />
+      <path d={d} className="mc-map-line" />
+      <rect x={sf.x - 4} y={sf.z - 14} width={8} height={28} className="mc-map-sf" />
+      {stops.map(({ stop, i }) => (
+        <circle
+          key={stop.id}
+          cx={m.track.pts[i].x}
+          cy={m.track.pts[i].z}
+          r={26}
+          fill={visited.includes(stop.id) ? stop.accent : 'transparent'}
+          stroke={stop.accent}
+          strokeWidth={12}
+        />
+      ))}
+      <circle ref={dot} r={22} className="mc-map-car" />
+    </svg>
+  )
+}
+
+function Hud({ m, stops, cam, onCam }: { m: MonacoData; stops: PlacedStop[]; cam: CamMode; onCam: () => void }) {
+  const radioOpen = useGame((g) => g.radioOpen)
+  const setRadio = useGame((g) => g.setRadio)
+  const sound = useSound()
+  const r = {
+    kmh: useRef<HTMLSpanElement>(null),
+    gear: useRef<HTMLSpanElement>(null),
+    rpm: useRef<HTMLDivElement>(null),
+    lap: useRef<HTMLSpanElement>(null),
+    cur: useRef<HTMLSpanElement>(null),
+    last: useRef<HTMLSpanElement>(null),
+    best: useRef<HTMLSpanElement>(null),
+    next: useRef<HTMLSpanElement>(null),
+    nextM: useRef<HTMLSpanElement>(null),
+  }
+  useEffect(() => {
+    let raf = 0
+    const tick = () => {
+      const set = (k: keyof typeof r, v: string) => {
+        const el = r[k].current
+        if (el && el.textContent !== v) el.textContent = v
+      }
+      set('kmh', String(Math.round(tele.kmh)))
+      set('gear', tele.gear < 0 ? 'R' : tele.kmh < 2 ? 'N' : String(tele.gear))
+      set('lap', String(tele.lap))
+      set('cur', fmt(tele.lapMs))
+      set('last', fmt(tele.lastMs))
+      set('best', fmt(tele.bestMs))
+      set('next', tele.next)
+      set('nextM', `${Math.round(tele.nextM / 10) * 10} m`)
+      if (r.rpm.current) r.rpm.current.style.transform = `scaleX(${tele.rpm.toFixed(3)})`
+      raf = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => cancelAnimationFrame(raf)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return (
+    <>
+      <div className="mc-timing" role="status">
+        <div className="mc-lap">
+          LAP <span ref={r.lap}>1</span>
+        </div>
+        <div className="mc-time">
+          <span ref={r.cur}>0:00.000</span>
+        </div>
+        <dl className="mc-splits">
+          <dt>Last</dt>
+          <dd ref={r.last} />
+          <dt>Best</dt>
+          <dd ref={r.best} />
+        </dl>
+      </div>
+      <div className="mc-next">
+        <span className="mc-next-k">Next</span>
+        <span className="mc-next-n" ref={r.next} />
+        <span className="mc-next-m" ref={r.nextM} />
+      </div>
+      <div className="mc-speed">
+        <div className="mc-rpm">
+          <div ref={r.rpm} />
+        </div>
+        <span className="mc-kmh" ref={r.kmh}>
+          0
+        </span>
+        <span className="mc-unit">km/h</span>
+        <span className="mc-gear" ref={r.gear}>
+          N
+        </span>
+      </div>
+      <Minimap m={m} stops={stops} />
+      <button className="mc-cam" onClick={onCam} aria-label="Change camera (C)">
+        Cam · {CAM_LABEL[cam]} <kbd>C</kbd>
+      </button>
+      <div className="mc-actions">
+        <button className="gp-btn small" onClick={() => setRadio(!radioOpen)} aria-pressed={radioOpen}>
+          Ask Chirag
+        </button>
+        <button className="gp-btn small" onClick={toggleSound} aria-pressed={sound} aria-label={`Sound ${sound ? 'on' : 'off'} (M)`}>
+          {sound ? 'Sound on' : 'Sound off'}
+        </button>
+        <a className="gp-btn small" href={RESUME_HREF}>
+          Résumé
+        </a>
+        {/* touch only: the keyboard has R for this */}
+        <button className="gp-btn small mc-reset" onClick={() => setInput('reset', true)} aria-label="Back on track">
+          ↺ Back on track
+        </button>
+      </div>
+      <Progress />
+      <StopCard />
+      <Toast />
+      <Radio />
+    </>
+  )
+}
+
+function Touch() {
+  const bind = (k: 'up' | 'down' | 'left' | 'right') => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      setInput(k, true)
+      try {
+        // keep the press while the thumb slides a little off the button
+        ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+      } catch {
+        /* pointer already gone */
+      }
+    },
+    onPointerUp: () => setInput(k, false),
+    onPointerCancel: () => setInput(k, false),
+  })
+  return (
+    <div className="mc-touch" aria-hidden onContextMenu={(e) => e.preventDefault()}>
+      <div className="mc-touch-l">
+        <button {...bind('left')}>◀</button>
+        <button {...bind('right')}>▶</button>
+      </div>
+      <div className="mc-touch-r">
+        <button {...bind('down')}>Brake</button>
+        <button className="mc-go" {...bind('up')}>
+          Throttle
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export default function Monaco() {
+  const [m, setM] = useState<MonacoData | null>(null)
+  const [err, setErr] = useState('')
+  const [ready, setReady] = useState(false)
+  const [cam, setCam] = useState<CamMode>('chase')
+  const phase = useGame((g) => g.phase)
+  const start = useGame((g) => g.start)
+  const driving = phase === 'racing'
+  const q = quality()
+  const stops = useMemo(() => (m ? placeStops(m) : []), [m])
+  const cycle = () => setCam((c) => CAM_MODES[(CAM_MODES.indexOf(c) + 1) % CAM_MODES.length])
+
+  useEffect(() => {
+    loadMonaco().then(setM, (e) => setErr(String(e)))
+    document.title = 'Chirag GP · Monte Carlo'
+  }, [])
+  useEffect(() => bindKeyboard(), [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'KeyC' && driving) cycle()
+      // Enter on the focused Start button already clicks it; Space starts from anywhere else
+      if (ready && phase === 'intro' && e.code === 'Space') start()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [driving, ready, phase, start])
+
+  const sun = SUN_DIR.clone().multiplyScalar(1000)
+  const box = q.tier === 'high' ? 140 : 90
+
+  return (
+    <div className="mc-root">
+      {m && (
+        <Canvas
+          shadows
+          dpr={q.dpr}
+          gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
+          camera={{ fov: 42, near: 0.5, far: 24000, position: [600, 300, 600] }}
+        >
+          {/* sea haze: distant hills and towers fade into a warm blue-grey */}
+          <fog attach="fog" args={['#c4cfd6', 260, 5200]} />
+          <Sky sunPosition={[sun.x, sun.y, sun.z]} turbidity={8} rayleigh={1.5} mieCoefficient={0.008} mieDirectionalG={0.88} distance={20000} />
+          <Suspense fallback={null}>
+            {/* reflections come from the same sky, so the sea mirrors what you see (no HDR download) */}
+            <Environment resolution={q.tier === 'high' ? 128 : 64} environmentIntensity={0.6}>
+              <Sky sunPosition={[sun.x, sun.y, sun.z]} turbidity={8} rayleigh={1.5} mieCoefficient={0.008} mieDirectionalG={0.88} distance={1000} />
+            </Environment>
+            <Ready onReady={() => setReady(true)} />
+          </Suspense>
+          <hemisphereLight name="sky" args={['#d6e4ef', '#c9b38a', 0.7]} />
+          <directionalLight
+            name="sun"
+            color="#ffd6a3"
+            intensity={3.3}
+            castShadow
+            shadow-mapSize={[q.shadowMap, q.shadowMap]}
+            shadow-bias={-0.0004}
+            shadow-normalBias={0.04}
+            shadow-camera-left={-box}
+            shadow-camera-right={box}
+            shadow-camera-top={box}
+            shadow-camera-bottom={-box}
+            shadow-camera-near={10}
+            shadow-camera-far={1200}
+          />
+          <World m={m} />
+          <Landmarks m={m} cast={q.cityShadows} />
+          <StopGantries m={m} stops={stops} />
+          <Drive m={m} cam={cam} stops={stops} />
+          <Sound cam={cam} />
+          <Post tier={q.tier} />
+        </Canvas>
+      )}
+
+      {!ready && (
+        <div className="mc-loading">
+          <p>{err ? `Could not load the circuit: ${err}` : 'Surveying Monte Carlo…'}</p>
+        </div>
+      )}
+
+      {m && ready && phase === 'intro' && <Intro />}
+      {m && ready && phase === 'finished' && <Podium />}
+      {m && driving && <Hud m={m} stops={stops} cam={cam} onCam={cycle} />}
+      {m && driving && <Touch />}
+
+      <p className="mc-osm">
+        Map data ©{' '}
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+          OpenStreetMap contributors
+        </a>
+      </p>
+    </div>
+  )
+}

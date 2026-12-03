@@ -11,3 +11,10 @@ deploy/
 # Blender 自动备份
 *.blend1
 *.blend2
+
+# Monaco Blender pipeline outputs (generated, large)
+blender/monaco/out/
+
+# Local design/product notes and build prompts (never published)
+web/PRODUCT.md
+*prompt*.md

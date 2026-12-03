@@ -1,0 +1,475 @@
+/* Monaco showcase HUD. Broadcast-style timing tower in Chirag GP ink + mint, over a bright Riviera scene. */
+.mc-root {
+  --ink: #111318;
+  --ink-glass: rgba(14, 16, 20, 0.82);
+  --paper: #f4f1ea;
+  --mint: #3ccf9a;
+  --lav: #a99bf2;
+  --lav-soft: #cfc6fa;
+  --glass: rgba(17, 19, 24, 0.78);
+  --mute: rgba(244, 241, 234, 0.62);
+  --display: 'Bungee', 'Arial Black', sans-serif;
+  --ui: 'Titillium Web', system-ui, sans-serif;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #c9d6de;
+  color: var(--paper);
+  font-family: var(--ui);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.mc-root canvas {
+  display: block;
+}
+.mc-root kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  padding: 1px 5px;
+  margin: 0 2px;
+  border: 1px solid rgba(244, 241, 234, 0.4);
+  border-radius: 4px;
+  font: 700 12px/1.4 var(--ui);
+  text-align: center;
+}
+
+.mc-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  font: 600 18px/1 var(--ui);
+  letter-spacing: 0.06em;
+}
+
+.mc-cam:focus-visible {
+  outline: 3px solid var(--lav);
+  outline-offset: 3px;
+}
+
+/* ---------- timing tower ---------- */
+.mc-timing {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  min-width: 196px;
+  padding: 12px 16px 10px;
+  background: linear-gradient(var(--mint), var(--mint)) left / 4px 100% no-repeat, var(--ink-glass);
+  border-radius: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.mc-lap {
+  color: var(--mint);
+  font: 800 12px/1 var(--ui);
+  letter-spacing: 0.16em;
+}
+.mc-time {
+  margin: 4px 0 6px;
+  font: 700 30px/1 var(--ui);
+}
+.mc-splits {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  font: 600 14px/1.3 var(--ui);
+}
+.mc-splits dt {
+  color: var(--mute);
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  align-self: center;
+}
+.mc-splits dd {
+  margin: 0;
+  text-align: right;
+}
+
+.mc-next {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 16px;
+  background: var(--ink-glass);
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.mc-next-k {
+  color: var(--mint);
+  font: 800 11px/1 var(--ui);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.mc-next-n {
+  font: 700 17px/1 var(--ui);
+}
+.mc-next-m {
+  color: var(--mute);
+  font: 600 14px/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- speed ---------- */
+.mc-speed {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto auto;
+  column-gap: 14px;
+  align-items: end;
+  padding: 12px 18px 12px;
+  background: var(--ink-glass);
+  border-radius: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.mc-rpm {
+  grid-column: 1 / -1;
+  height: 6px;
+  margin-bottom: 8px;
+  background: rgba(244, 241, 234, 0.14);
+  overflow: hidden;
+}
+.mc-rpm div {
+  height: 100%;
+  background: linear-gradient(90deg, var(--mint) 0 70%, var(--lav) 70% 88%, #ff5a4e 88%);
+  transform-origin: left;
+}
+.mc-kmh {
+  grid-row: 2 / 4;
+  min-width: 3ch;
+  text-align: right;
+  font: 400 54px/0.9 var(--display);
+}
+.mc-unit {
+  color: var(--mute);
+  font: 700 11px/1 var(--ui);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.mc-gear {
+  color: var(--mint);
+  font: 800 28px/1 var(--ui);
+}
+
+/* ---------- minimap ---------- */
+.mc-map {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  width: clamp(130px, 17vw, 210px);
+  height: auto;
+  padding: 10px;
+  background: var(--ink-glass);
+  border-radius: 3px;
+}
+.mc-map-track {
+  fill: none;
+  stroke: rgba(244, 241, 234, 0.25);
+  stroke-width: 34;
+  stroke-linejoin: round;
+}
+.mc-map-line {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 10;
+  stroke-linejoin: round;
+}
+.mc-map-sf {
+  fill: var(--mint);
+}
+.mc-map-car {
+  fill: var(--mint);
+  stroke: var(--ink);
+  stroke-width: 8;
+}
+
+.mc-cam {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--ink-glass);
+  color: var(--paper);
+  font: 700 14px/1 var(--ui);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.mc-osm {
+  position: absolute;
+  right: 8px;
+  bottom: 2px;
+  margin: 0;
+  color: rgba(17, 19, 24, 0.75);
+  font: 500 11px/1.6 var(--ui);
+  text-shadow: 0 0 4px rgba(255, 255, 255, 0.7);
+}
+.mc-osm a {
+  color: inherit;
+}
+.mc-speed ~ .mc-osm,
+.mc-touch ~ .mc-osm {
+  bottom: auto;
+  top: auto;
+}
+
+/* ---------- career overlays (game/Overlay.tsx) laid over the Monaco HUD ---------- */
+.mc-root .gp-overlay {
+  z-index: 2;
+}
+.mc-root .gp-progress {
+  top: 156px;
+}
+.mc-root .gp-toast {
+  top: 92px;
+}
+.mc-root .mc-map {
+  top: auto;
+  right: auto;
+  left: 16px;
+  bottom: 72px;
+}
+.mc-actions {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+}
+.mc-root .gp-radio {
+  bottom: 72px;
+}
+
+/* ---------- narrow desktop windows ---------- */
+@media (max-width: 640px) {
+  .mc-time {
+    font-size: 24px;
+  }
+  .mc-kmh {
+    font-size: 40px;
+  }
+  .mc-timing {
+    min-width: 160px;
+  }
+}
+
+/* ---------- phones and tablets: on-screen pedals and a thumb-friendly HUD ---------- */
+.mc-touch,
+.mc-actions .mc-reset {
+  display: none;
+}
+@media (pointer: coarse) {
+  .mc-root {
+    -webkit-touch-callout: none;
+    --pad: 12px;
+    --pedals: 96px; /* height reserved at the bottom for the pedal row */
+  }
+  .mc-touch {
+    position: absolute;
+    inset: auto 0 0 0;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 max(var(--pad), env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
+    pointer-events: none;
+  }
+  .mc-touch > div {
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+  }
+  .mc-touch button {
+    width: 72px;
+    height: 72px;
+    border: 2px solid rgba(244, 241, 234, 0.5);
+    border-radius: 50%;
+    background: rgba(17, 19, 24, 0.55);
+    color: var(--paper);
+    font: 800 13px/1 var(--ui);
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mc-touch button:active {
+    background: rgba(244, 241, 234, 0.3);
+  }
+  .mc-touch .mc-go {
+    background: rgba(60, 207, 154, 0.85);
+    color: var(--ink);
+  }
+  .mc-touch .mc-go:active {
+    background: var(--mint);
+  }
+  .mc-actions .mc-reset {
+    display: inline-flex;
+  }
+  .mc-cam kbd {
+    display: none;
+  }
+
+  /* portrait: timing + camera top-left, map + buttons top-right, next corner and speed above the pedals */
+  .mc-timing {
+    top: var(--pad);
+    left: var(--pad);
+    min-width: 0;
+    padding: 9px 12px 8px;
+  }
+  .mc-time {
+    font-size: 22px;
+    margin: 3px 0 4px;
+  }
+  .mc-splits {
+    font-size: 12px;
+  }
+  .mc-cam {
+    top: 116px;
+    left: var(--pad);
+    bottom: auto;
+    min-height: 40px;
+    padding: 0 12px;
+  }
+  .mc-root .gp-progress {
+    display: flex; /* the old game hid it on narrow screens; phones get the same career checklist as desktop */
+    top: 166px;
+    left: var(--pad);
+    gap: 4px;
+    font-size: 13px;
+  }
+  .mc-root .mc-map {
+    top: var(--pad);
+    right: var(--pad);
+    left: auto;
+    bottom: auto;
+    width: 104px;
+    padding: 6px;
+  }
+  .mc-actions {
+    top: 136px;
+    right: var(--pad);
+    left: auto;
+    bottom: auto;
+    transform: none;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .mc-next {
+    top: auto;
+    bottom: calc(var(--pedals) + 8px);
+    left: var(--pad);
+    transform: none;
+    flex-wrap: wrap;
+    max-width: calc(100vw - 2 * var(--pad) - 150px);
+    gap: 2px 8px;
+    padding: 8px 12px;
+    white-space: normal;
+  }
+  .mc-next-n {
+    font-size: 15px;
+  }
+  .mc-speed {
+    right: var(--pad);
+    bottom: calc(var(--pedals) + 8px);
+    padding: 8px 12px;
+    column-gap: 10px;
+  }
+  .mc-kmh {
+    font-size: 36px;
+  }
+  .mc-gear {
+    font-size: 22px;
+  }
+  .mc-root .gp-toast {
+    top: 214px;
+    max-width: calc(100vw - 2 * var(--pad));
+    text-align: center;
+  }
+  .mc-root .gp-radio {
+    bottom: calc(var(--pedals) + 8px);
+    max-height: 52vh;
+    overflow: auto;
+  }
+  .mc-root .gp-card {
+    top: auto;
+    bottom: calc(var(--pedals) + 8px);
+    right: var(--pad);
+    max-height: 55vh;
+  }
+  .mc-touch ~ .mc-osm {
+    right: auto;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    font-size: 9px;
+  }
+}
+
+/* landscape phone: the HUD hugs the corners and the top edge, the middle stays clear for the road */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  .mc-root {
+    --pedals: 0px;
+  }
+  .mc-timing {
+    left: max(var(--pad), env(safe-area-inset-left));
+  }
+  .mc-cam {
+    top: 116px;
+    left: max(var(--pad), env(safe-area-inset-left));
+  }
+  .mc-root .gp-progress {
+    top: 166px;
+  }
+  .mc-root .mc-map {
+    right: max(var(--pad), env(safe-area-inset-right));
+    width: 92px;
+  }
+  .mc-actions {
+    top: var(--pad);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: calc(100vw - 420px);
+  }
+  .mc-next {
+    top: 108px;
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 400px);
+    white-space: nowrap;
+  }
+  .mc-speed {
+    right: auto;
+    left: 50%;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+  }
+  .mc-root .gp-toast {
+    top: 64px;
+  }
+  .mc-root .gp-radio {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    width: min(520px, calc(100vw - 360px));
+    max-height: 70vh;
+  }
+  .mc-root .gp-card {
+    top: 116px;
+    bottom: auto;
+    right: max(var(--pad), env(safe-area-inset-right));
+    width: min(340px, calc(100vw - 400px));
+    max-height: calc(100vh - 200px);
+  }
+}

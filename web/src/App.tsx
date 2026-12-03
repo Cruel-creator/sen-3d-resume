@@ -22,20 +22,14 @@ function Backdrop() {
 
 type Lang = 'en' | 'zh'
 
-const COPY = {
-  en: {
-    title: 'About Sen',
-    paragraphs: [
-      "I'm Sen — a creative technologist living where code meets art. I spend my days around coding, creativity, playful interaction & design, and CG work. I love studying and combining skills across different fields — to create, and to explore more possibilities.",
-    ],
-  },
-  zh: {
-    title: 'About Sen',
-    paragraphs: [
-      '我是 Sen——一个游走在代码与艺术之间的创意技术人。我常年和 Coding、创意、有趣的交互 & 设计、CG 创作等打交道，喜欢研究并组合不同领域的技能，来创造并探索更多可能性。',
-    ],
-  },
+const ABOUT_EN = {
+  title: 'About Chirag',
+  paragraphs: [
+    "I'm Chirag — an operator who learned business from the numbers up and now builds with AI. Finance degree, 9 of 13 ACCA papers, and an ops role where automation helped take a fitness startup from ₹7L to ₹26L a month. Today I'm at Mesa School of Business, shipping AI agents that do real work: outbound autopilots, VC-signal pipelines and voice agents. I'm happiest where a spreadsheet meets an LLM.",
+  ],
 }
+
+const COPY = { en: ABOUT_EN, zh: ABOUT_EN }
 
 function Hero({ lang, cueOpacity }: { lang: Lang; cueOpacity: MotionValue<number> }) {
   const { title, paragraphs } = COPY[lang]
@@ -92,7 +86,7 @@ function LangToggle({ lang, onToggle }: { lang: Lang; onToggle: () => void }) {
 }
 
 export default function App() {
-  const [lang, setLang] = useState<Lang>('zh')
+  const [lang, setLang] = useState<Lang>('en')
   const { scrollY } = useScroll()
   // 作品区蒙层：以作品区顶部从视口底进入到视口中部的进度，驱动 3D 渐暗 + 模糊
   const worksRef = useRef(null)
@@ -170,13 +164,17 @@ export default function App() {
         <span className="hero-mark bl">+</span>
         <span className="hero-mark br">+</span>
         <div className="hero-meta hm-tl">
-          <span className="hm-name">Sen Zheng 郑越升</span>
-          <span>Creative Technologist</span>
+          <span className="hm-name">Chirag Golechha</span>
+          <span>Operator · AI Builder</span>
         </div>
         <div className="hero-meta hm-tr">Portfolio — 2026</div>
-        <div className="hero-meta hm-bl">Code · Art · Play</div>
-        <div className="hero-meta hm-right">Based in Shenzhen</div>
+        <div className="hero-meta hm-bl">Finance · Ops · AI</div>
+        <div className="hero-meta hm-right">Based in Bengaluru</div>
       </motion.div>
+
+      <a className="play-gp" href="#play">
+        ▶ Play Chirag GP
+      </a>
 
       {/* 全屏胶片噪点蒙层（multiply 混合） */}
       <NoiseOverlay />

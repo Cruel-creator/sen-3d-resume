@@ -1033,11 +1033,9 @@ canvas {
   text-align: left;
   font-family: inherit;
   cursor: pointer;
-  transition: padding-left 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .wk-line-btn:hover,
 .wk-line-btn:focus-visible {
-  padding-left: 10px;
   outline: none;
 }
 
@@ -1047,11 +1045,14 @@ canvas {
   line-height: 1.35;
   letter-spacing: 0.01em;
   color: rgba(244, 241, 234, 0.9);
-  transition: color 0.2s ease;
+  transition:
+    color 0.2s ease,
+    transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .wk-line-btn:hover .wk-line-name,
 .wk-line-btn:focus-visible .wk-line-name {
   color: #ffd9b3;
+  transform: translateX(10px);
 }
 
 /* 右侧数据：播放量(暖色) + 标签(弱化)，以 · 连排 */
@@ -1530,4 +1531,31 @@ canvas {
   .wk-line-tag {
     font-size: 11.5px;
   }
+}
+
+/* Button that switches from the Quick view résumé back to the Chirag GP game */
+.play-gp {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: #3ccf9a;
+  color: #111318;
+  font: 700 14px/1 'Titillium Web', system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: transform 0.15s ease;
+}
+.play-gp:hover {
+  transform: translateY(-1px);
+}
+.play-gp:focus-visible {
+  outline: 3px solid #f4f1ea;
+  outline-offset: 3px;
 }

@@ -1,0 +1,616 @@
+/* Chirag GP — HUD and overlays. Palette pulled from Chirag's photo: bamboo green, lavender, mint, tile white. */
+.gp-root {
+  --ink: #111318;
+  --paper: #f4f1ea;
+  --lav: #a99bf2;
+  --lav-soft: #cfc6fa;
+  --mint: #3ccf9a;
+  --bamboo: #8fd46f;
+  --glass: rgba(17, 19, 24, 0.78);
+  --display: 'Bungee', 'Arial Black', sans-serif;
+  --ui: 'Titillium Web', system-ui, sans-serif;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--lav-soft);
+  font-family: var(--ui);
+  color: var(--paper);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.gp-root canvas {
+  display: block;
+}
+
+/* ---------- buttons ---------- */
+.gp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 2px solid var(--paper);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--paper);
+  font: 700 15px/1 var(--ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.gp-btn:hover {
+  transform: translateY(-1px);
+  background: var(--paper);
+  color: var(--ink);
+}
+.gp-btn:focus-visible {
+  outline: 3px solid var(--mint);
+  outline-offset: 3px;
+}
+.gp-btn.primary {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: var(--ink);
+}
+.gp-btn.primary:hover {
+  background: var(--paper);
+  border-color: var(--paper);
+}
+.gp-btn.small {
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 13px;
+  background: var(--glass);
+  border-color: transparent;
+  backdrop-filter: blur(8px);
+}
+
+/* ---------- intro & podium ---------- */
+.gp-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: end start;
+  padding: clamp(16px, 5vw, 64px);
+  background: linear-gradient(90deg, rgba(17, 19, 24, 0.72) 0%, rgba(17, 19, 24, 0.25) 55%, transparent 80%);
+}
+.gp-intro-card {
+  max-width: 560px;
+  animation: gp-rise 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.gp-eyebrow {
+  font: 700 13px/1.2 var(--ui);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--mint);
+}
+.gp-intro-card h1 {
+  margin: 10px 0 14px;
+  font: 400 clamp(52px, 11vw, 112px) / 0.9 var(--display);
+  letter-spacing: -0.01em;
+  color: var(--paper);
+}
+.gp-intro-card h1 span {
+  color: var(--lav);
+}
+.gp-lead {
+  margin: 0 0 22px;
+  font-size: clamp(16px, 1.6vw, 19px);
+  line-height: 1.5;
+  color: rgba(244, 241, 234, 0.9);
+  max-width: 48ch;
+}
+.gp-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin-bottom: 26px;
+  font-size: 14px;
+  color: rgba(244, 241, 234, 0.75);
+}
+.gp-keys kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 700 13px/1 var(--ui);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+/* keyboard hints on desktop, on-screen button hints on touch screens */
+.gp-keys-touch {
+  display: none;
+}
+.gp-rotate {
+  flex-basis: 100%;
+  color: var(--mint, #3ccf9a);
+  font-weight: 700;
+}
+@media (pointer: coarse) {
+  .gp-keys-kb {
+    display: none;
+  }
+  .gp-keys-touch {
+    display: flex;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  .gp-rotate {
+    display: none;
+  }
+}
+/* short landscape phones: keep the whole intro / podium card on screen */
+@media (max-height: 500px) and (orientation: landscape) {
+  .gp-intro-card h1 {
+    margin: 4px 0 8px;
+    font-size: 48px;
+  }
+  .gp-lead {
+    margin-bottom: 12px;
+    font-size: 14px;
+    line-height: 1.4;
+    max-width: 60ch;
+  }
+  .gp-keys {
+    margin-bottom: 14px;
+  }
+}
+.gp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.gp-podium-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+.gp-podium-stats li {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--glass);
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgba(244, 241, 234, 0.75);
+}
+.gp-podium-stats b {
+  display: block;
+  margin-bottom: 4px;
+  font: 900 22px/1.1 var(--ui);
+  color: var(--mint);
+}
+
+/* ---------- HUD ---------- */
+.gp-hud-top {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  pointer-events: none;
+}
+.gp-hud-top > * {
+  pointer-events: auto;
+}
+.gp-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: var(--glass);
+  backdrop-filter: blur(8px);
+  font: 400 20px/1 var(--display);
+}
+.gp-brand span {
+  color: var(--lav);
+}
+.gp-clock {
+  font: 700 18px/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--mint);
+}
+.gp-hud-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.gp-progress {
+  position: absolute;
+  top: 76px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gp-progress li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 5px;
+  border-radius: 999px;
+  background: var(--glass);
+  font-size: 13px;
+  color: rgba(244, 241, 234, 0.6);
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+.gp-progress li b {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  font: 700 11px/1 var(--ui);
+  color: var(--accent);
+}
+.gp-progress li.done {
+  color: var(--paper);
+}
+.gp-progress li.done b {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+.gp-speed {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  background: var(--glass);
+}
+.gp-speed b {
+  font: 400 40px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  min-width: 3ch;
+  text-align: right;
+}
+.gp-speed span {
+  font-size: 13px;
+  color: rgba(244, 241, 234, 0.7);
+}
+
+.gp-minimap {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: clamp(120px, 18vw, 200px);
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--glass);
+}
+.gp-minimap-track {
+  fill: none;
+  stroke: rgba(244, 241, 234, 0.85);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+
+/* ---------- stop card ---------- */
+.gp-card {
+  position: absolute;
+  top: 76px;
+  right: 16px;
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100vh - 260px);
+  overflow: auto;
+  padding: 26px 20px 18px;
+  border-radius: 18px;
+  /* accent stripe painted as a background so it's clipped cleanly by the radius */
+  background:
+    linear-gradient(var(--accent), var(--accent)) top / 100% 6px no-repeat,
+    rgba(17, 19, 24, 0.9);
+  backdrop-filter: blur(10px);
+  animation: gp-slide 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.gp-card-x {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(244, 241, 234, 0.12);
+  color: var(--paper);
+  font-size: 20px;
+  cursor: pointer;
+}
+.gp-card-corner {
+  font: 700 12px/1 var(--ui);
+  letter-spacing: 0.2em;
+  color: var(--accent);
+}
+.gp-card h2 {
+  margin: 6px 0 4px;
+  font: 400 24px/1.1 var(--display);
+}
+.gp-card-sub {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: rgba(244, 241, 234, 0.7);
+}
+.gp-card-stat {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--ink);
+  font: 400 16px/1.1 var(--display);
+}
+.gp-card ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.gp-card li + li {
+  margin-top: 4px;
+}
+.gp-agents {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.gp-agent {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(244, 241, 234, 0.07);
+}
+.gp-agent b {
+  display: block;
+  font-size: 15px;
+}
+.gp-agent span {
+  font-size: 13px;
+  color: rgba(244, 241, 234, 0.7);
+}
+.gp-agent a {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--mint);
+  color: var(--ink);
+  font: 700 13px/1 var(--ui);
+  text-decoration: none;
+}
+.gp-agent em {
+  flex: none;
+  font-size: 12px;
+  color: rgba(244, 241, 234, 0.55);
+}
+
+/* ---------- toast & radio ---------- */
+.gp-toast {
+  position: absolute;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+  animation: gp-rise 0.3s ease both;
+}
+.gp-radio {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  padding: 14px 16px 16px;
+  border-radius: 18px;
+  background: rgba(17, 19, 24, 0.92);
+  border: 2px solid var(--lav);
+  animation: gp-rise 0.35s ease both;
+  z-index: 3;
+}
+.gp-radio-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 12px/1 var(--ui);
+  letter-spacing: 0.16em;
+  color: var(--lav);
+}
+.gp-radio-head button {
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(244, 241, 234, 0.12);
+  color: var(--paper);
+  font-size: 18px;
+  cursor: pointer;
+}
+.gp-radio-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e8413a;
+  animation: gp-blink 1.2s infinite;
+}
+.gp-radio-qs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.gp-radio-qs button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(244, 241, 234, 0.25);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--paper);
+  font: 600 13px/1 var(--ui);
+  cursor: pointer;
+}
+.gp-radio-qs button.on {
+  background: var(--lav);
+  border-color: var(--lav);
+  color: var(--ink);
+}
+.gp-radio-body {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.gp-avatar {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2px solid var(--mint);
+}
+.gp-radio-a {
+  animation: gp-rise 0.3s ease both;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.gp-radio-a b {
+  color: var(--mint);
+}
+
+/* ---------- touch controls (only on touch devices) ---------- */
+.gp-touch {
+  display: none;
+}
+@media (hover: none) and (pointer: coarse) {
+  .gp-touch {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 96px;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 16px;
+    pointer-events: none;
+  }
+  .gp-touch > div {
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+  }
+  .gp-touch button {
+    width: 72px;
+    height: 72px;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(17, 19, 24, 0.6);
+    color: var(--paper);
+    font: 700 14px/1 var(--ui);
+    touch-action: none;
+  }
+  .gp-touch button:active {
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .gp-touch .gas {
+    background: var(--mint);
+    color: var(--ink);
+  }
+  .gp-progress {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .gp-overlay {
+    place-items: end stretch;
+    background: linear-gradient(0deg, rgba(17, 19, 24, 0.85) 0%, rgba(17, 19, 24, 0.4) 60%, transparent 90%);
+  }
+  .gp-podium-stats {
+    grid-template-columns: 1fr;
+  }
+  .gp-hud-top {
+    flex-direction: column;
+  }
+  .gp-hud-buttons {
+    justify-content: flex-start;
+  }
+  .gp-card {
+    top: auto;
+    bottom: 180px;
+    max-height: 45vh;
+  }
+  .gp-speed b {
+    font-size: 30px;
+  }
+}
+
+@keyframes gp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+.gp-toast,
+.gp-radio {
+  animation-name: gp-rise-centered;
+}
+@keyframes gp-rise-centered {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+@keyframes gp-slide {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+@keyframes gp-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gp-root *,
+  .gp-root *::before,
+  .gp-root *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

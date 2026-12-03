@@ -1,0 +1,237 @@
+// The static Monaco world: terrain, sea, city, circuit dressing, palms, yachts and the Alps behind.
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import type { BakedAo, Monaco } from './data'
+import { buildWorld } from './build'
+import { quality } from './quality'
+import { patchCrowdSeats, Spectators } from './crowd'
+import { applyAo, splitIntoTiles } from './tiles'
+import { asphaltTexture, boardTexture, crowdTexture, facadeTexture, fenceTexture, kerbTexture, towerTexture, waterNormalTexture } from './textures'
+
+function Instances({ geometry, matrices, material, cast = true }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; material: THREE.Material; cast?: boolean }) {
+  const ref = useRef<THREE.InstancedMesh>(null)
+  useEffect(() => {
+    const m = ref.current
+    if (!m) return
+    matrices.forEach((x, i) => m.setMatrixAt(i, x))
+    m.instanceMatrix.needsUpdate = true
+    m.computeBoundingSphere()
+  }, [matrices])
+  if (!matrices.length) return null
+  return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} castShadow={cast} receiveShadow />
+}
+
+function TyreWall({ items, material, cast = true }: { items: { m: THREE.Matrix4; red: boolean }[]; material: THREE.Material; cast?: boolean }) {
+  const ref = useRef<THREE.InstancedMesh>(null)
+  const geo = useMemo(() => new THREE.BoxGeometry(0.8, 0.48, 2.02), [])
+  useEffect(() => {
+    const mesh = ref.current
+    if (!mesh) return
+    const red = new THREE.Color('#a9252c'), blue = new THREE.Color('#284c8c')
+    items.forEach((it, i) => {
+      mesh.setMatrixAt(i, it.m)
+      mesh.setColorAt(i, it.red ? red : blue)
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.computeBoundingSphere()
+  }, [items])
+  if (!items.length) return null
+  return <instancedMesh ref={ref} args={[geo, material, items.length]} castShadow={cast} receiveShadow />
+}
+
+function Sea({ fancy }: { fancy: boolean }) {
+  const tex = useMemo(() => {
+    const t = waterNormalTexture()
+    t.repeat.set(500, 500)
+    return t
+  }, [])
+  const tex2 = useMemo(() => {
+    const t = tex.clone()
+    t.repeat.set(170, 170)
+    return t
+  }, [tex])
+  useFrame((_, dt) => {
+    tex.offset.x += dt * 0.004
+    tex.offset.y += dt * 0.0025
+    tex2.offset.x -= dt * 0.0018
+    tex2.offset.y += dt * 0.0011
+  })
+  return (
+    <mesh rotation-x={-Math.PI / 2} position-y={0} receiveShadow={fancy}>
+      <planeGeometry args={[20000, 20000]} />
+      {fancy ? (
+        <meshPhysicalMaterial
+          color="#1d6a86"
+          roughness={0.06}
+          metalness={0}
+          normalMap={tex}
+          normalScale={new THREE.Vector2(0.35, 0.35)}
+          clearcoat={1}
+          clearcoatRoughness={0.15}
+          clearcoatNormalMap={tex2}
+          clearcoatNormalScale={new THREE.Vector2(0.25, 0.25)}
+          transparent
+          opacity={0.9}
+          envMapIntensity={1.2}
+        />
+      ) : (
+        // one normal map, opaque, no clearcoat: about a third of the per-pixel cost
+        <meshStandardMaterial
+          color="#1a6580"
+          roughness={0.12}
+          metalness={0}
+          normalMap={tex}
+          normalScale={new THREE.Vector2(0.35, 0.35)}
+          envMapIntensity={1.1}
+        />
+      )}
+    </mesh>
+  )
+}
+
+/**
+ * Ambient occlusion baked in Blender Cycles (blender/monaco/bake_ao.py): one byte per vertex for each
+ * listed mesh, multiplied into vertex colours before the meshes are tiled. `lo` is the floor, so a
+ * fully occluded vertex keeps some light. Skipped for a mesh whose vertex count does not match.
+ */
+const AO_FLOOR: Record<string, number> = {
+  terrain: 0.35, roads: 0.4, green: 0.4, piers: 0.4, kerbs: 0.45,
+  walls: 0.5, modernWalls: 0.5, roofs: 0.55, seats: 0.45, standShell: 0.45,
+}
+
+/** Tile edge in metres: small enough that most of the city is culled, big enough to keep draw calls low. */
+const TILE = 240
+
+/** One big static mesh, drawn as frustum-culled tiles. */
+function Tiled({ tiles, material, cast = false, receive = true }: { tiles: THREE.BufferGeometry[]; material: THREE.Material; cast?: boolean; receive?: boolean }) {
+  return (
+    <>
+      {tiles.map((t, k) => (
+        <mesh key={k} geometry={t} material={material} castShadow={cast} receiveShadow={receive} />
+      ))}
+    </>
+  )
+}
+
+export default function World({ m }: { m: Monaco }) {
+  const g = useMemo(() => buildWorld(m), [m])
+
+  const mats = useMemo(() => {
+    const facade = facadeTexture()
+    const tower = towerTexture()
+    const crowd = crowdTexture()
+    const asphalt = asphaltTexture()
+    const kerb = kerbTexture()
+    const fence = fenceTexture()
+    const board = boardTexture('CHIRAG GP   ·   MONTE CARLO   ·')
+    return {
+      terrain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
+      walls: new THREE.MeshStandardMaterial({ map: facade, vertexColors: true, roughness: 0.85 }),
+      tower: new THREE.MeshStandardMaterial({ map: tower, vertexColors: true, roughness: 0.55, metalness: 0.05 }),
+      roofs: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
+      crowd: new THREE.MeshStandardMaterial({ map: crowd, roughness: 0.9, side: THREE.DoubleSide }),
+      standShell: new THREE.MeshStandardMaterial({ color: '#d9d6cf', roughness: 0.8, side: THREE.DoubleSide }),
+      canopy: new THREE.MeshStandardMaterial({ color: '#f6f6f2', roughness: 0.5, side: THREE.DoubleSide }),
+      tyre: new THREE.MeshStandardMaterial({ roughness: 0.7 }),
+      roads: new THREE.MeshStandardMaterial({ color: '#6a6862', roughness: 0.92, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      green: new THREE.MeshStandardMaterial({ color: '#6c8c45', roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+      pools: new THREE.MeshStandardMaterial({ color: '#3fc2dc', roughness: 0.1, emissive: '#0d4f5c', polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+      piers: new THREE.MeshStandardMaterial({ color: '#cdc4b2', roughness: 0.9 }),
+      asphalt: new THREE.MeshStandardMaterial({ map: asphalt.map, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.5, 0.5), vertexColors: true, color: '#e4dccf', roughness: 0.86, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+      kerb: new THREE.MeshStandardMaterial({ map: kerb, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }),
+      rail: new THREE.MeshStandardMaterial({ color: '#c9ccd1', metalness: 0.7, roughness: 0.35, side: THREE.DoubleSide }),
+      board: new THREE.MeshStandardMaterial({ map: board, roughness: 0.6, side: THREE.DoubleSide }),
+      fence: new THREE.MeshStandardMaterial({ map: fence, alphaTest: 0.4, transparent: false, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 }),
+      post: new THREE.MeshStandardMaterial({ color: '#8d9198', metalness: 0.6, roughness: 0.4 }),
+      // lighting is baked into the tunnel's vertex colours (geometry.ts), so it draws unlit
+      tunnel: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+      tunnelLight: new THREE.MeshBasicMaterial({ color: '#ffe2b0', toneMapped: false, side: THREE.DoubleSide }),
+      line: new THREE.MeshStandardMaterial({ color: '#f4f4f0', roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
+      palm: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }),
+      yacht: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.1 }),
+      mountains: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: false }),
+    }
+  }, [])
+
+  const postGeo = useMemo(() => new THREE.CylinderGeometry(0.05, 0.05, 4.4, 5), [])
+
+  const q = quality()
+  const city = q.cityShadows
+  useMemo(() => patchCrowdSeats(mats.crowd as THREE.MeshStandardMaterial), [mats])
+
+  // bake AO into vertex colours, then cut the big static meshes into culled tiles
+  const t = useMemo(() => {
+    const ao: BakedAo | null | undefined = (m as Monaco & { ao?: BakedAo | null }).ao
+    const targets: Record<string, [THREE.BufferGeometry, THREE.MeshStandardMaterial]> = {
+      terrain: [g.terrain, mats.terrain],
+      roads: [g.roads, mats.roads],
+      green: [g.green, mats.green],
+      piers: [g.piers, mats.piers],
+      walls: [g.city.walls, mats.walls],
+      modernWalls: [g.city.modernWalls, mats.tower],
+      roofs: [g.city.roofs, mats.roofs],
+      kerbs: [g.track.kerbs, mats.kerb],
+      seats: [g.stands.seats, mats.crowd],
+      standShell: [g.stands.shell, mats.standShell],
+    }
+    if (ao) {
+      for (const [name, [offset, count]] of Object.entries(ao.index)) {
+        const target = targets[name]
+        if (!target || target[0].userData.ao) continue
+        if (applyAo(target[0], ao.bytes, offset, count, AO_FLOOR[name] ?? 0.5)) {
+          target[0].userData.ao = true
+          target[1].vertexColors = true
+          target[1].needsUpdate = true
+        }
+      }
+    }
+    const tile = (geo: THREE.BufferGeometry) => splitIntoTiles(geo, TILE)
+    return {
+      terrain: tile(g.terrain),
+      roads: tile(g.roads),
+      green: tile(g.green),
+      walls: tile(g.city.walls),
+      modernWalls: tile(g.city.modernWalls),
+      roofs: tile(g.city.roofs),
+      asphalt: tile(g.track.asphalt),
+      kerbs: tile(g.track.kerbs),
+      rails: tile(g.track.rails),
+      boards: tile(g.track.boards),
+      fence: tile(g.track.fence),
+    }
+  }, [g, mats, m])
+
+  return (
+    <group>
+      <Sea fancy={q.fancySea} />
+      <Tiled tiles={t.terrain} material={mats.terrain} />
+      <mesh geometry={g.mountains} material={mats.mountains} />
+      <Tiled tiles={t.green} material={mats.green} />
+      <Tiled tiles={t.roads} material={mats.roads} />
+      <mesh geometry={g.pools} material={mats.pools} />
+      <mesh geometry={g.piers} material={mats.piers} receiveShadow castShadow={city} />
+      <Tiled tiles={t.walls} material={mats.walls} cast={city} />
+      <Tiled tiles={t.modernWalls} material={mats.tower} cast={city} />
+      <Tiled tiles={t.roofs} material={mats.roofs} />
+      <mesh geometry={g.stands.seats} material={mats.crowd} castShadow={city} receiveShadow />
+      <Spectators people={g.stands.people} level={g.stands.level} max={q.tier === 'high' ? 2400 : 800} />
+      <mesh geometry={g.stands.shell} material={mats.standShell} castShadow={city} receiveShadow />
+      <mesh geometry={g.stands.roof} material={mats.canopy} castShadow={city} receiveShadow />
+      <TyreWall items={g.tyres} material={mats.tyre} cast={city} />
+      {/* circuit */}
+      <Tiled tiles={t.asphalt} material={mats.asphalt} />
+      <Tiled tiles={t.kerbs} material={mats.kerb} />
+      <mesh geometry={g.track.sfLine} material={mats.line} />
+      <Tiled tiles={t.rails} material={mats.rail} cast={city} />
+      <Tiled tiles={t.boards} material={mats.board} />
+      <Tiled tiles={t.fence} material={mats.fence} receive={false} />
+      <mesh geometry={g.track.tunnelWalls} material={mats.tunnel} castShadow />
+      <mesh geometry={g.track.tunnelLights} material={mats.tunnelLight} />
+      <Instances geometry={postGeo} matrices={g.track.posts} material={mats.post} cast={false} />
+      <Instances geometry={g.palm} matrices={g.palms} material={mats.palm} cast={city} />
+      <Instances geometry={g.yacht} matrices={g.yachts} material={mats.yacht} cast={city} />
+    </group>
+  )
+}

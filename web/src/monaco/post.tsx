@@ -1,0 +1,61 @@
+// Camera "film" for the Monaco page: eye-adapting exposure (tunnel glare), bloom, filmic tone mapping,
+// a warm Riviera grade and a vignette. Ambient occlusion only on the high tier.
+import { useMemo } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { Bloom, EffectComposer, N8AO, ToneMapping, Vignette } from '@react-three/postprocessing'
+import { BlendFunction, Effect, ToneMappingMode } from 'postprocessing'
+import * as THREE from 'three'
+import type { Tier } from './quality'
+
+/** Exposure the eye is adapted to; Drive.tsx raises it in the tunnel and lets it fall back after the exit. */
+export const look = { exposure: 1 }
+
+class ExposureEffect extends Effect {
+  constructor() {
+    super(
+      'ExposureEffect',
+      /* glsl */ `uniform float exposure;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        outputColor = vec4(inputColor.rgb * exposure, inputColor.a);
+      }`,
+      { blendFunction: BlendFunction.SRC, uniforms: new Map([['exposure', new THREE.Uniform(1)]]) },
+    )
+  }
+}
+
+/** Late-afternoon grade: warm highlights, slightly cool shadows, a touch more saturation and contrast. */
+class GradeEffect extends Effect {
+  constructor() {
+    super(
+      'GradeEffect',
+      /* glsl */ `void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        vec3 c = inputColor.rgb;
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(l), c, 1.08);
+        c += (vec3(0.035, 0.012, -0.03) * smoothstep(0.35, 1.0, l)) + (vec3(-0.015, 0.0, 0.02) * (1.0 - smoothstep(0.0, 0.35, l)));
+        c = mix(c, c * c * (3.0 - 2.0 * c), 0.18);
+        outputColor = vec4(clamp(c, 0.0, 1.0), inputColor.a);
+      }`,
+      { blendFunction: BlendFunction.SRC },
+    )
+  }
+}
+
+export default function Post({ tier }: { tier: Tier }) {
+  const exposure = useMemo(() => new ExposureEffect(), [])
+  const grade = useMemo(() => new GradeEffect(), [])
+  useFrame(() => {
+    ;(exposure.uniforms.get('exposure') as THREE.Uniform).value = look.exposure
+  })
+  const high = tier === 'high'
+  return (
+    <EffectComposer multisampling={high ? 4 : 2} enableNormalPass={false}>
+      {high ? <N8AO aoRadius={1.6} distanceFalloff={1} intensity={1.6} halfRes quality="performance" /> : <></>}
+      <primitive object={exposure} />
+      <Bloom mipmapBlur luminanceThreshold={0.82} luminanceSmoothing={0.25} intensity={high ? 0.55 : 0.4} />
+      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+      <primitive object={grade} />
+      <Vignette offset={0.32} darkness={0.42} />
+    </EffectComposer>
+  )
+}
