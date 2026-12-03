@@ -1552,6 +1552,10 @@ canvas {
   text-decoration: none;
   transition: transform 0.15s ease;
 }
+/* the work detail lives in a lower stacking context, so step aside while it is open */
+body:has(.wk-detail) .play-gp {
+  display: none;
+}
 .play-gp:hover {
   transform: translateY(-1px);
 }

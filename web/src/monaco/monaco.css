@@ -403,7 +403,8 @@
     top: auto;
     bottom: calc(var(--pedals) + 8px);
     right: var(--pad);
-    max-height: 55vh;
+    /* stay below the side buttons and the career checklist (they end ~330px down); long cards scroll */
+    max-height: min(55vh, calc(100vh - var(--pedals) - 350px));
   }
   .mc-touch ~ .mc-osm {
     right: auto;
@@ -448,8 +449,11 @@
     bottom: auto;
     left: 50%;
     transform: translateX(-50%);
-    max-width: calc(100vw - 400px);
+    /* capped so it never reaches the stop card on the right */
+    max-width: min(calc(100vw - 400px), 232px);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .mc-speed {
     right: auto;
@@ -469,7 +473,8 @@
     top: 116px;
     bottom: auto;
     right: max(var(--pad), env(safe-area-inset-right));
-    width: min(340px, calc(100vw - 400px));
-    max-height: calc(100vh - 200px);
+    /* right of the centred Next pill, and clear of the pedals below */
+    width: min(340px, calc(50vw - 130px));
+    max-height: calc(100vh - 116px - 96px);
   }
 }

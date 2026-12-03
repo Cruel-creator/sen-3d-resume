@@ -132,13 +132,10 @@ const WORKS_EN: WorksLang = {
 export const WORKS: Record<'zh' | 'en', WorksLang> = { en: WORKS_EN, zh: WORKS_EN }
 
 // Section cover images (full-height, left of each gallery card). Put them in public/works/covers/.
-// Missing images fall back to a big-number gradient placeholder.
-export const SECTION_COVERS: Record<string, string> = {
-  ai: `${import.meta.env.BASE_URL}works/covers/ai.jpg`,
-  ops: `${import.meta.env.BASE_URL}works/covers/ops.jpg`,
-  finance: `${import.meta.env.BASE_URL}works/covers/finance.jpg`,
-  research: `${import.meta.env.BASE_URL}works/covers/research.jpg`,
-}
+// Sections without an entry show the big-number gradient placeholder. Add a line per section once its
+// image exists, e.g.  ai: `${import.meta.env.BASE_URL}works/covers/ai.jpg`,
+// (listing files that don't exist makes every visit request them and log 404s)
+export const SECTION_COVERS: Record<string, string> = {}
 
 // 统计一个板块的作品数（items 或 groups 求和），用于索引行 hover 显示
 export function sectionCount(section: WorkSection): number {
