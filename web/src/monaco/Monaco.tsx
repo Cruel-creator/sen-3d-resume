@@ -1,6 +1,6 @@
 // Chirag GP: the real Monte Carlo street circuit rebuilt from OpenStreetMap, with the career stops on the lap.
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, Sky } from '@react-three/drei'
 import * as THREE from 'three'
 import { bindKeyboard, setInput } from '../game/input'
@@ -29,6 +29,26 @@ function Ready({ onReady }: { onReady: () => void }) {
   useFrame(() => {
     if (++frames.current === 4) onReady()
   })
+  return null
+}
+
+/**
+ * Compiles every shader before the first frame is drawn. Drawing first would compile them one by one
+ * on the main thread (a multi-second freeze on phones); compileAsync lets the GPU driver do it in the
+ * background where the browser supports that. The canvas stays paused until this finishes.
+ */
+function Warmup({ onDone }: { onDone: () => void }) {
+  const { gl, scene, camera } = useThree()
+  useEffect(() => {
+    let live = true
+    gl.compileAsync(scene, camera)
+      .catch(() => {})
+      .finally(() => live && onDone())
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   return null
 }
 
@@ -213,6 +233,7 @@ export default function Monaco() {
   const [m, setM] = useState<MonacoData | null>(null)
   const [err, setErr] = useState('')
   const [ready, setReady] = useState(false)
+  const [warm, setWarm] = useState(false)
   const [cam, setCam] = useState<CamMode>('chase')
   const phase = useGame((g) => g.phase)
   const start = useGame((g) => g.start)
@@ -243,6 +264,7 @@ export default function Monaco() {
     <div className="mc-root">
       {m && (
         <Canvas
+          frameloop={warm ? 'always' : 'never'}
           shadows
           dpr={q.dpr}
           gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
@@ -280,6 +302,8 @@ export default function Monaco() {
           <Drive m={m} cam={cam} stops={stops} />
           <Sound cam={cam} />
           <Post tier={q.tier} />
+          {/* last, so everything above is in the scene when it compiles */}
+          <Warmup onDone={() => setWarm(true)} />
         </Canvas>
       )}
 

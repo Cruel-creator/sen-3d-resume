@@ -2,6 +2,13 @@ import { Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 
+// Web fonts load in the background: a blocking stylesheet held back the first paint (it is large
+// because the Chinese fallback font lists hundreds of character ranges). Text swaps in when ready.
+const fonts = document.createElement('link')
+fonts.rel = 'stylesheet'
+fonts.href = 'https://fonts.googleapis.com/css2?family=Mansalva&family=Cormorant+Upright:wght@400;500;600&family=Chiron+GoRound+TC:wght@300;400;500;700&family=Bungee&family=Titillium+Web:wght@400;600;700;900&display=swap'
+document.head.appendChild(fonts)
+
 // Each page loads its own chunk, so the game never downloads the résumé's 3D scene and vice versa.
 const App = lazy(() => import('./App'))
 const Monaco = lazy(() => import('./monaco/Monaco'))
