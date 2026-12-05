@@ -1,4 +1,4 @@
-// Lighting moods for the Monaco circuit: a cool evening whose sun sets over the lap (the default), late
+// Lighting moods for the Monaco circuit: a sunset that deepens into dusk over the lap (the default), late
 // afternoon, golden hour or early morning. Each mood moves the sun and retunes sky, haze, ambient light and
 // exposure. Cycled with the HUD's Mood button or L, and remembered on this device.
 import { useSyncExternalStore } from 'react'
@@ -26,31 +26,32 @@ export interface Mood {
 
 export const MOODS: Record<MoodId, Mood> = {
   evening: {
-    label: 'Evening',
-    // cool and hazy at the start, a soft low sun over the sea; by the flag it sits on the horizon in a red sky
-    sun: [-0.74, 0.2, 0.64],
-    sunColor: '#ffc48f',
-    sunIntensity: 1.9,
-    hemiSky: '#b3c2d4',
-    hemiGround: '#8a8178',
-    hemiIntensity: 0.72,
-    fog: '#b4bcc6',
-    turbidity: 7,
-    rayleigh: 2.2,
-    mie: 0.01,
-    exposure: 1.0,
+    label: 'Sunset',
+    // a sunset for the whole lap: the sun already low and orange over the sea at the start, warm haze and a
+    // pink sky; by the flag it sits on the horizon in a red-violet dusk with the city lights coming on
+    sun: [-0.76, 0.05, 0.64],
+    sunColor: '#ff9752',
+    sunIntensity: 2.2,
+    hemiSky: '#c7a8a6',
+    hemiGround: '#7d5c4a',
+    hemiIntensity: 0.68,
+    fog: '#d6a98c',
+    turbidity: 12,
+    rayleigh: 3.6,
+    mie: 0.02,
+    exposure: 1.15,
     end: {
-      sun: [-0.8, 0.012, 0.6],
-      sunColor: '#ff5a2e',
-      sunIntensity: 1.25,
-      hemiSky: '#7f7fa8',
-      hemiGround: '#5c4640',
-      hemiIntensity: 0.64,
-      fog: '#b98a80',
+      sun: [-0.8, 0.008, 0.6],
+      sunColor: '#ff4d2b',
+      sunIntensity: 1.15,
+      hemiSky: '#7c6f9e',
+      hemiGround: '#4f3b3a',
+      hemiIntensity: 0.62,
+      fog: '#a97c86',
       turbidity: 13,
-      rayleigh: 3.6,
-      mie: 0.022,
-      exposure: 1.34,
+      rayleigh: 3.8,
+      mie: 0.024,
+      exposure: 1.4,
     },
   },
   afternoon: {

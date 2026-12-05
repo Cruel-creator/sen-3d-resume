@@ -7,7 +7,7 @@ import { bindKeyboard, setInput } from '../game/input'
 import { useGame } from '../game/store'
 import { Intro, Podium, Progress, RESUME_HREF, Radio, StopCard, Toast } from '../game/Overlay'
 import { quality } from './quality'
-import Post from './post'
+import Post, { look } from './post'
 import { night } from './textures'
 import { placeStops, StopGantries, type PlacedStop } from './stops'
 import { loadMonaco, type Monaco as MonacoData } from './data'
@@ -15,6 +15,7 @@ import World from './World'
 import Landmarks from './landmarks'
 import Sound, { toggleSound, useSound } from './sound'
 import Sparks from './sparks'
+import { MusicButton, MusicPlayer } from './Music'
 import Ghost from './ghost'
 import { MOODS, SUN, cycleMood, dusk, moodNow, useMood } from './mood'
 import Drive, { CAM_MODES, SUN_DIR, tele, type CamMode } from './Drive'
@@ -283,6 +284,7 @@ function Hud({ m, stops, cam, onCam }: { m: MonacoData; stops: PlacedStop[]; cam
         <button className="gp-btn small" onClick={toggleSound} aria-pressed={sound} aria-label={`Sound ${sound ? 'on' : 'off'} (M)`}>
           {sound ? 'Sound on' : 'Sound off'}
         </button>
+        <MusicButton />
         <a className="gp-btn small" href={RESUME_HREF}>
           Résumé
         </a>
@@ -291,6 +293,7 @@ function Hud({ m, stops, cam, onCam }: { m: MonacoData; stops: PlacedStop[]; cam
           ↺ Back on track
         </button>
       </div>
+      <MusicPlayer />
       <Progress />
       <StopCard />
       <Toast />
@@ -439,6 +442,31 @@ export default function Monaco() {
   )
 }
 
+// The physical sky stays blue away from the sun even at sunset. For the sunset mood, recolour the dome by
+// height: amber and rose at the horizon, fading to a soft violet overhead (the sun's glow is kept).
+const SKY_LINE = 'gl_FragColor = vec4( retColor, 1.0 );'
+function tintSky(mat: any, k: number) {
+  if (!mat?.fragmentShader) return
+  if (!mat.userData.sunsetTint) {
+    if (!mat.fragmentShader.includes(SKY_LINE)) return
+    mat.uniforms.uSunset = { value: 0 }
+    mat.fragmentShader = mat.fragmentShader
+      .replace('void main() {', 'uniform float uSunset;\nvoid main() {')
+      .replace(
+        SKY_LINE,
+        `float sH = clamp( direction.y, 0.0, 1.0 );
+        vec3 sWarm = mix( vec3( 1.32, 0.74, 0.55 ), vec3( 1.0, 0.72, 0.86 ), smoothstep( 0.02, 0.22, sH ) );
+        sWarm = mix( sWarm, vec3( 0.72, 0.66, 0.98 ), smoothstep( 0.25, 0.75, sH ) );
+        float sL = dot( retColor, vec3( 0.2126, 0.7152, 0.0722 ) );
+        retColor = mix( retColor, sL * sWarm, uSunset * 0.75 );
+        ${SKY_LINE}`,
+      )
+    mat.needsUpdate = true
+    mat.userData.sunsetTint = true
+  }
+  mat.uniforms.uSunset.value = k
+}
+
 /** Moves the evening's sunset with the race (start of the lap to the flag) and pushes the blended mood into
  *  the sky dome, haze and sun every frame. Other moods have no `end`, so for them this only holds still. */
 function DuskDriver({ n, sky }: { n: number; sky: { current: any } }) {
@@ -449,8 +477,10 @@ function DuskDriver({ n, sky }: { n: number; sky: { current: any } }) {
     const target = phase === 'intro' ? 0 : phase === 'finished' ? 1 : onGrid ? 0 : tele.idx / n
     dusk.t += (target - dusk.t) * Math.min(1, dt * 0.6)
     const md = moodNow()
-    // windows and street lamps come on over the second half of the evening's lap
-    night.value = md.end ? THREE.MathUtils.smoothstep(dusk.t, 0.4, 0.9) : 0
+    look.sunset = md.end ? 1 : 0
+    tintSky(sky.current?.material, look.sunset)
+    // a few windows glow from the start; the rest and the street lamps come on over the second half of the lap
+    night.value = md.end ? 0.18 + 0.82 * THREE.MathUtils.smoothstep(dusk.t, 0.3, 0.9) : 0
     if (st.scene.fog) (st.scene.fog as THREE.Fog).color.set(md.fog)
     const sun = st.scene.getObjectByName('sun') as THREE.DirectionalLight | undefined
     if (sun) {

@@ -252,6 +252,36 @@
 .mc-root .gp-radio {
   bottom: 72px;
 }
+/* Spotify player, just above the HUD buttons */
+.mc-music {
+  position: absolute;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  width: min(340px, calc(100vw - 32px));
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  animation: gp-rise 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.mc-music iframe {
+  display: block;
+  border: 0;
+  border-radius: 12px;
+}
+.mc-music-close {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(244, 241, 234, 0.25);
+  border-radius: 50%;
+  background: #15171c;
+  color: var(--paper, #f4f1ea);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
 
 /* ---------- narrow desktop windows ---------- */
 @media (max-width: 640px) {
@@ -509,5 +539,19 @@
   }
   .mc-root .gp-progress li span {
     display: none;
+  }
+}
+
+/* phones: keep the Spotify player clear of the pedals and the speed readout */
+@media (pointer: coarse) {
+  .mc-music {
+    bottom: calc(var(--pedals) + 112px);
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  .mc-music {
+    top: max(10px, env(safe-area-inset-top));
+    bottom: auto;
+    width: min(320px, 46vw);
   }
 }

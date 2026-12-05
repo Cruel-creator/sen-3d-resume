@@ -8,7 +8,7 @@ import * as THREE from 'three'
 import type { Tier } from './quality'
 
 /** Exposure the eye is adapted to; Drive.tsx raises it in the tunnel and lets it fall back after the exit. */
-export const look = { exposure: 1 }
+export const look = { exposure: 1, sunset: 0 }
 
 class ExposureEffect extends Effect {
   constructor() {
@@ -28,9 +28,13 @@ class GradeEffect extends Effect {
   constructor() {
     super(
       'GradeEffect',
-      /* glsl */ `void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+      /* glsl */ `uniform float sunset;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
         vec3 c = inputColor.rgb;
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        // sunset mood: a gentle warm balance over the whole frame (the sky dome carries the colour itself)
+        c *= mix(vec3(1.0), vec3(1.05, 0.985, 0.92), sunset);
+        l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         c = mix(vec3(l), c, 1.08);
         // highlights warm up; shadows cool by a ratio, not an offset, so near-black stays neutral (an
         // added blue turned the dark tunnel navy)
@@ -39,7 +43,7 @@ class GradeEffect extends Effect {
         c = mix(c, c * c * (3.0 - 2.0 * c), 0.18);
         outputColor = vec4(clamp(c, 0.0, 1.0), inputColor.a);
       }`,
-      { blendFunction: BlendFunction.SRC },
+      { blendFunction: BlendFunction.SRC, uniforms: new Map([['sunset', new THREE.Uniform(0)]]) },
     )
   }
 }
@@ -49,6 +53,7 @@ export default function Post({ tier }: { tier: Tier }) {
   const grade = useMemo(() => new GradeEffect(), [])
   useFrame(() => {
     ;(exposure.uniforms.get('exposure') as THREE.Uniform).value = look.exposure
+    ;(grade.uniforms.get('sunset') as THREE.Uniform).value = look.sunset
   })
   const high = tier === 'high'
   // the composer only resizes on window size; follow the governor's resolution changes too, or its passes
