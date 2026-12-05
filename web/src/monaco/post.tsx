@@ -32,7 +32,10 @@ class GradeEffect extends Effect {
         vec3 c = inputColor.rgb;
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         c = mix(vec3(l), c, 1.08);
-        c += (vec3(0.035, 0.012, -0.03) * smoothstep(0.35, 1.0, l)) + (vec3(-0.015, 0.0, 0.02) * (1.0 - smoothstep(0.0, 0.35, l)));
+        // highlights warm up; shadows cool by a ratio, not an offset, so near-black stays neutral (an
+        // added blue turned the dark tunnel navy)
+        c += vec3(0.035, 0.012, -0.03) * smoothstep(0.35, 1.0, l);
+        c *= 1.0 + vec3(-0.05, 0.0, 0.07) * (1.0 - smoothstep(0.0, 0.35, l));
         c = mix(c, c * c * (3.0 - 2.0 * c), 0.18);
         outputColor = vec4(clamp(c, 0.0, 1.0), inputColor.a);
       }`,

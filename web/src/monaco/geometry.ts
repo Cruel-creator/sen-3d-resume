@@ -7,6 +7,13 @@ const tmpC = new THREE.Color()
 
 // Riviera palette: cream, ochre, salmon, pale yellow, white stucco, sand
 const FACADES = ['#efe2c6', '#e7cf9f', '#f1e4d3', '#e6c1a0', '#d8b07f', '#f5f0e6', '#ead8b4', '#d9c3a2']
+const TERRACOTTA = ['#b4633f', '#a85a3c', '#bf6e47', '#9c5136', '#b8704e']
+const tmpHsl = { h: 0, s: 0, l: 0 }
+/** OSM colour tags can be loud ("yellow", "lime"): keep them in a sun-faded Riviera range. */
+function tame(c: THREE.Color, maxS: number, minL: number, maxL: number) {
+  c.getHSL(tmpHsl)
+  return c.setHSL(tmpHsl.h, Math.min(tmpHsl.s, maxS), THREE.MathUtils.clamp(tmpHsl.l, minL, maxL))
+}
 
 const pairs = (flat: number[]) => {
   const out: [number, number][] = []
@@ -21,13 +28,15 @@ const signedArea = (poly: [number, number][]) => {
 
 // ---------------------------------------------------------------- terrain
 export function terrainGeometry(m: Monaco) {
-  const { nx, nz, step, heights, seaMask, bounds } = m
+  const { nx, nz, step, heights, seaMask, tunnelMask, bounds } = m
   const pos = new Float32Array(nx * nz * 3)
   const col = new Float32Array(nx * nz * 3)
   const pave = new THREE.Color('#beb6a6')
-  const rock = new THREE.Color('#a8957a')
+  // steep ground is Mediterranean scrub (olive, with trees from scenery.ts), not bare rock
+  const rock = new THREE.Color('#7d7f55')
   const bed = new THREE.Color('#2c6170')
-  const sand = new THREE.Color('#d8cdb4')
+  // low ground by the water is quay paving, not beach
+  const sand = new THREE.Color('#b1a895')
   let seed = 7
   const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
   for (let j = 0; j < nz; j++) {
@@ -54,7 +63,10 @@ export function terrainGeometry(m: Monaco) {
   for (let j = 0; j < nz - 1; j++)
     for (let i = 0; i < nx - 1; i++) {
       const a = j * nx + i
-      idx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1)
+      // skip the ramps that would drop from the tunnel roof across a portal (data.ts tunnelMask)
+      const ramp = (...v: number[]) => v.some((k) => tunnelMask[k] === 2) && v.some((k) => tunnelMask[k] === 1)
+      if (!ramp(a, a + nx, a + 1)) idx.push(a, a + nx, a + 1)
+      if (!ramp(a + 1, a + nx, a + nx + 1)) idx.push(a + 1, a + nx, a + nx + 1)
     }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
@@ -93,7 +105,7 @@ export function landmarkAt(flat: number[]): LandmarkId | null {
 }
 
 /** Casino Square (around the Fontaine du Casino): Belle Époque cream stucco under verdigris mansards. */
-const BELLE = { x: 505, z: -482, r: 150 }
+export const BELLE = { x: 505, z: -482, r: 150 }
 
 export function buildingGeometries(m: Monaco) {
   const wallPos: number[] = []
@@ -119,6 +131,7 @@ export function buildingGeometries(m: Monaco) {
     const y1 = b.b + b.h
     if (y1 - y0 < 1) continue
     tmpC.set(b.c && /^#|^[a-z]+$/i.test(b.c) ? b.c : FACADES[b.k % FACADES.length])
+    tame(tmpC, 0.42, 0.56, 0.88)
     const casino = !!b.n && /casino/i.test(b.n)
     if (casino) tmpC.set('#efe1c3')
     let bx = 0, bz = 0
@@ -160,7 +173,12 @@ export function buildingGeometries(m: Monaco) {
     } catch {
       tris = []
     }
-    tmpC.set(b.rc && /^#|^[a-z]+$/i.test(b.rc) ? b.rc : b.h < 12 && b.k % 3 === 0 ? '#b8663f' : b.k % 2 ? '#bdb6aa' : '#a9a397')
+    // older low-rise blocks: pitched-look terracotta tiles; taller ones: flat terraces in warm stone
+    // (scenery.ts adds parapets and plant rooms to those); towers: pale grey membrane
+    if (b.rc && /^#|^[a-z]+$/i.test(b.rc)) tame(tmpC.set(b.rc), 0.45, 0.32, 0.7)
+    else if (b.h < 18) tmpC.set(TERRACOTTA[b.k % TERRACOTTA.length])
+    else if (b.h < 30) tmpC.set(['#c4b8a3', '#b3a893', '#cbbfaa'][b.k % 3])
+    else tmpC.set(['#b9b5ad', '#a8a49c', '#c2beb6'][b.k % 3])
     // Belle Époque: a sloped mansard (outer ring rising 3.2 m to an inset top) in weathered copper
     let top = poly
     let yTop = y1
@@ -354,6 +372,17 @@ export function trackGeometries(m: Monaco) {
     if (half > 0.66 && u < 0.5) return 1
     return 0.8
   }
+  // inside the tunnel no daylight reaches the road: bake it dark, easing in over the first few metres
+  // from each portal and brighter in a pool under every light strip (same spacing as the ceiling strips)
+  const tunnelShade = (i: number) => {
+    for (const [a, b] of m.track.tunnel) {
+      if (i < a || i > b) continue
+      const depth = THREE.MathUtils.smoothstep(Math.min(i - a, b - i), 0, 10)
+      const pool = 0.7 + 0.3 * Math.cos((((i % 3) + 0.5) / 3) * Math.PI * 2) ** 2
+      return 1 - depth * (1 - 0.34 * pool)
+    }
+    return 1
+  }
   let along = 0
   for (let i = 0; i <= n; i++) {
     const ii = i % n
@@ -370,8 +399,10 @@ export function trackGeometries(m: Monaco) {
       const rubber = 1 - 0.3 * Math.exp(-off * off)
       const edge = W / 2 - Math.abs(lat)
       const dust = 1 + 0.12 * (1 - THREE.MathUtils.smoothstep(edge, 0, 1.6))
-      const k = sh * rubber * dust * patch(ii, u)
-      roadCol.push(k, k, k * 1.01)
+      const k = sh * rubber * dust * patch(ii, u) * tunnelShade(ii)
+      // under the sodium strips the tarmac picks up a warm cast
+      const warm = tunnelShade(ii) < 0.99 ? 1 : 0
+      roadCol.push(k * (1 + 0.1 * warm), k, k * (1.01 - 0.16 * warm))
     }
     if (i > 0) {
       const o = (i - 1) * (COLS + 1)
@@ -461,7 +492,9 @@ export function trackGeometries(m: Monaco) {
         rails.push(ax, ay + lo, az, bx, by + lo, bz, bx, by + hi, bz, ax, ay + lo, az, bx, by + hi, bz, ax, ay + hi, az)
       // boards (lower), facing the track
       boards.push(ax, ay + 0.02, az, bx, by + 0.02, bz, bx, by + 0.45, bz, ax, ay + 0.02, az, bx, by + 0.45, bz, ax, ay + 0.45, az)
-      boardUv.push(run / 40, 0, (run + L) / 40, 0, (run + L) / 40, 1, run / 40, 0, (run + L) / 40, 1, run / 40, 1)
+      // lettering runs forward on the left wall; on the right wall (sgn -1) it runs backward so it reads from the car
+      const u0 = (sgn * run) / 40, u1 = (sgn * (run + L)) / 40
+      boardUv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1)
       // fence 1.2 .. 4.4 m
       fence.push(ax, ay + 1.2, az, bx, by + 1.2, bz, bx, by + 4.4, bz, ax, ay + 1.2, az, bx, by + 4.4, bz, ax, ay + 4.4, az)
       fenceUv.push(run / 0.5, 0, (run + L) / 0.5, 0, (run + L) / 0.5, 6.4, run / 0.5, 0, (run + L) / 0.5, 6.4, run / 0.5, 6.4)
@@ -491,6 +524,11 @@ export function trackGeometries(m: Monaco) {
     [4.6, H, new THREE.Color('#312d29')],
   ]
   const CEIL = new THREE.Color('#1b1917')
+  const wallLights: number[] = []
+  /** heights of the two lamp strips on each wall */
+  const WALL_LAMPS = [1.25, 4.4]
+  const KERB = new THREE.Color('#5a554c')
+  const WALK = new THREE.Color('#2e2a26')
   const LIGHT_EVERY = 3
   // light pool: brightest right under a strip, falling off between strips
   const lit = (i: number) => 0.62 + 0.38 * Math.cos((((i % LIGHT_EVERY) + 0.5) / LIGHT_EVERY) * Math.PI * 2) ** 2
@@ -516,12 +554,39 @@ export function trackGeometries(m: Monaco) {
           for (const c of [cp, cq, cq, cp, cq, cp]) tunnelCol.push(c.r, c.g, c.b)
         }
       }
+      // raised service walkways close the gap between the road edge and each wall (without them the sea
+      // shows through far below): a kerb face, then the walkway top
+      for (const sg of [1, -1]) {
+        const e = W / 2 - 0.05
+        const [epx, epz] = L(sp, p, e * sg), [eqx, eqz] = L(sq, q, e * sg)
+        const [wpx, wpz] = L(sp, p, (TOFF + 0.05) * sg), [wqx, wqz] = L(sq, q, (TOFF + 0.05) * sg)
+        const y0p = p.y + 0.02, y0q = q.y + 0.02, y1p = p.y + 0.22, y1q = q.y + 0.22
+        tunnelWalls.push(epx, y0p, epz, eqx, y0q, eqz, eqx, y1q, eqz, epx, y0p, epz, eqx, y1q, eqz, epx, y1p, epz)
+        cp.copy(KERB).multiplyScalar(kp)
+        cq.copy(KERB).multiplyScalar(kq)
+        for (const c of [cp, cq, cq, cp, cq, cp]) tunnelCol.push(c.r, c.g, c.b)
+        tunnelWalls.push(epx, y1p, epz, eqx, y1q, eqz, wqx, y1q, wqz, epx, y1p, epz, wqx, y1q, wqz, wpx, y1p, wpz)
+        cp.copy(WALK).multiplyScalar(kp)
+        cq.copy(WALK).multiplyScalar(kq)
+        for (const c of [cp, cq, cq, cp, cq, cp]) tunnelCol.push(c.r, c.g, c.b)
+      }
       const [lpx, lpz] = L(sp, p, TOFF), [lqx, lqz] = L(sq, q, TOFF)
       const [rpx, rpz] = L(sp, p, -TOFF), [rqx, rqz] = L(sq, q, -TOFF)
       cp.copy(CEIL).multiplyScalar(kp)
       cq.copy(CEIL).multiplyScalar(kq)
       tunnelWalls.push(lpx, p.y + H, lpz, rpx, p.y + H, rpz, rqx, q.y + H, rqz, lpx, p.y + H, lpz, rqx, q.y + H, rqz, lqx, q.y + H, lqz)
       for (const c of [cp, cp, cq, cp, cq, cq]) tunnelCol.push(c.r, c.g, c.b)
+      // two lamp strips along each wall, in short dashes so they streak past at speed
+      for (const sg of [1, -1]) {
+        const o = (TOFF - 0.04) * sg
+        const [apx, apz] = L(sp, p, o), [aqx, aqz] = L(sq, q, o)
+        const f = 0.72 // dash length as a share of the sample spacing
+        const bx = apx + (aqx - apx) * f, bz = apz + (aqz - apz) * f, by = p.y + (q.y - p.y) * f
+        for (const h of WALL_LAMPS) {
+          const y0 = p.y + h, y1 = by + h
+          wallLights.push(apx, y0, apz, bx, y1, bz, bx, y1 + 0.13, bz, apx, y0, apz, bx, y1 + 0.13, bz, apx, y0 + 0.13, apz)
+        }
+      }
       // light strips under the ceiling
       if (i % LIGHT_EVERY === 0) {
         const [a1x, a1z] = L(sp, p, 1.6), [b1x, b1z] = L(sq, q, 1.6)
@@ -562,6 +627,7 @@ export function trackGeometries(m: Monaco) {
     posts,
     tunnelWalls: tunnelGeo,
     tunnelLights: mk(tunnelLights),
+    tunnelWallLights: mk(wallLights),
     sfLine: fixUp(mk(sfPos)),
   }
 }

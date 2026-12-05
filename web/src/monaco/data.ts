@@ -29,6 +29,9 @@ interface Raw {
 export interface Monaco extends Omit<Raw, 'grid' | 'track'> {
   heights: Float32Array
   seaMask: Uint8Array
+  /** Ground cells in front of a tunnel mouth (1) and lifted over the tunnel roof (2): the terrain skips
+   *  triangles that join the two, which would otherwise ramp down across the opening. */
+  tunnelMask: Uint8Array
   nx: number
   nz: number
   step: number
@@ -168,6 +171,7 @@ export function decode(raw: any): Monaco {
 
   // The ground over the tunnel is the hotel's roof, not the road: lift it above the ceiling so
   // palms, lawns and terrain never poke into the tunnel. Portals stay open (nearest sample test).
+  const tunnelMask = new Uint8Array(nx * nz)
   for (const [a, b] of tunnel) {
     const lo = Math.max(0, a - 20), hi = Math.min(n - 1, b + 20)
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
@@ -186,11 +190,13 @@ export function decode(raw: any): Monaco {
           const d = (pts[k].x - x) ** 2 + (pts[k].z - z) ** 2
           if (d < bd) { bd = d; best = k }
         }
-        if (best >= a + 2 && best <= b - 2 && bd < R * R) {
-          const c = j * nx + i
+        if (bd >= R * R) continue
+        const c = j * nx + i
+        if (best >= a + 2 && best <= b - 2) {
           heights[c] = Math.max(heights[c], pts[best].y + 7.6)
           seaMask[c] = 0
-        }
+          tunnelMask[c] = 2
+        } else if (tunnelMask[c] === 0) tunnelMask[c] = 1
       }
   }
 
@@ -198,6 +204,7 @@ export function decode(raw: any): Monaco {
     ...raw,
     heights,
     seaMask,
+    tunnelMask,
     nx,
     nz,
     step,

@@ -650,15 +650,58 @@ export function addDetailMap(mat: THREE.MeshStandardMaterial, detail: THREE.Text
  * its top three, so shopfronts appear once at street level. Gradients come from the continuous UVs, so
  * mip selection doesn't break at tile seams.
  */
+/** 0 by day, 1 when the evening has fallen: windows light up and street lamps come on (Monaco.tsx drives it). */
+export const night = { value: 0 }
+
+// a share of windows lights up warm as it gets dark, each window on its own (hashed per window cell)
+const WINDOW_GLSL = `
+uniform float uNight;
+float winHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 windowGlow(vec2 uv, vec2 cells, float glass, float salt) {
+  // by day (uNight 0, the same for every pixel) skip the whole thing: the branch is free
+  if (uNight < 0.001 || glass < 0.01) return vec3(0.0);
+  vec2 cell = floor(uv * cells);
+  float h = winHash(cell + salt);
+  float on = step(h, 0.5) * smoothstep(h * 0.9, h * 0.9 + 0.12, uNight);
+  vec3 warm = mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.82, 0.55), winHash(cell + 7.3));
+  return warm * glass * on * (0.9 + 0.9 * winHash(cell + 3.1));
+}`
+
+/** Lit windows for the tower facade (its glass is where the roughness map is low). */
+export function patchTowerWindows(mat: THREE.MeshStandardMaterial) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = night
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>' + WINDOW_GLSL)
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+float glassK = 1.0;
+#ifdef USE_ROUGHNESSMAP
+  glassK = 1.0 - smoothstep(0.3, 0.65, texture2D(roughnessMap, vRoughnessMapUv).g);
+#endif`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+#ifdef USE_ROUGHNESSMAP
+  totalEmissiveRadiance += windowGlow(vRoughnessMapUv, vec2(16.0, 4.0), glassK, 0.0);
+#endif`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'tower-windows'
+}
+
 export function patchFacade(mat: THREE.MeshStandardMaterial) {
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = night
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aVar;\nvarying float vVar;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvVar = aVar;')
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>
+        `#include <common>${WINDOW_GLSL}
 varying float vVar;
 vec2 facadeUv(vec2 uv) {
   float ty = uv.y < 0.25 ? uv.y : 0.25 + mod(uv.y - 0.25, 0.75);
@@ -676,8 +719,18 @@ vec2 facadeUv(vec2 uv) {
       .replace(
         '#include <roughnessmap_fragment>',
         `float roughnessFactor = roughness;
+float glassK = 0.0;
 #ifdef USE_ROUGHNESSMAP
-  roughnessFactor *= textureGrad(roughnessMap, facadeUv(vRoughnessMapUv), dFdx(vRoughnessMapUv) * 0.5, dFdy(vRoughnessMapUv) * 0.5).g;
+  float roughTex = textureGrad(roughnessMap, facadeUv(vRoughnessMapUv), dFdx(vRoughnessMapUv) * 0.5, dFdy(vRoughnessMapUv) * 0.5).g;
+  roughnessFactor *= roughTex;
+  glassK = 1.0 - smoothstep(0.3, 0.65, roughTex);
+#endif`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+#ifdef USE_ROUGHNESSMAP
+  totalEmissiveRadiance += windowGlow(vRoughnessMapUv, vec2(4.0, 4.0), glassK, vVar * 13.0);
 #endif`,
       )
   }

@@ -437,8 +437,10 @@ function ProceduralModel({ kmh, driver, scale = 1 }: { kmh: () => number; driver
 
 // ---------------------------------------------------------------------------------------------
 // The Blender-built car (blender/monaco/build_car.py -> public/models/cg27.glb), same metre space.
-const GLB_URL = `${import.meta.env.BASE_URL}models/cg27.glb`
-useGLTF.preload(GLB_URL)
+export const GLB_URL = `${import.meta.env.BASE_URL}models/cg27.glb`
+// the glb is Draco-compressed (2.4 MB -> 0.3 MB); the decoder ships from public/draco, not a CDN
+export const DRACO = `${import.meta.env.BASE_URL}draco/`
+useGLTF.preload(GLB_URL, DRACO)
 
 /**
  * 2x2 twill carbon weave, drawn in the shader from object-space position (the glb's carbon parts have no
@@ -489,7 +491,7 @@ const BRIGHT = new Set(['silver', 'rim_lip'])
  * lacquer. Without it (Monaco's open sky), the clearcoat is toned down so black stays black.
  */
 function GlbModel({ kmh, gloss = false }: { kmh: () => number; gloss?: boolean }) {
-  const { scene } = useGLTF(GLB_URL)
+  const { scene } = useGLTF(GLB_URL, DRACO)
   const { root, wheels } = useMemo(() => {
     const root = scene.clone(true)
     const wheels: THREE.Object3D[] = []

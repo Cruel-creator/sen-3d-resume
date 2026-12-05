@@ -194,6 +194,37 @@
   color: var(--mint);
 }
 
+.gp-podium-demos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: -8px 0 24px;
+  font-size: 13px;
+}
+.gp-podium-demos span {
+  margin-right: 4px;
+  color: rgba(244, 241, 234, 0.6);
+}
+.gp-podium-demos a {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 241, 234, 0.22);
+  color: var(--paper);
+  text-decoration: none;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+.gp-podium-demos a:hover {
+  border-color: var(--mint);
+  background: rgba(244, 241, 234, 0.06);
+}
+.gp-podium-demos a:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
 /* ---------- HUD ---------- */
 .gp-hud-top {
   position: absolute;
@@ -274,6 +305,22 @@
 .gp-progress li.done b {
   background: var(--accent);
   color: var(--ink);
+}
+.gp-progress li button {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  cursor: pointer;
+  border-radius: 999px;
+}
+.gp-progress li:has(button):hover,
+.gp-progress li:has(button[aria-pressed='true']) {
+  background: rgba(46, 52, 60, 0.9);
+}
+.gp-progress li button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
 
 .gp-speed {

@@ -8,6 +8,8 @@ import { useGame } from "../game/store";
 import { TRACK_W, sideOf, type Monaco } from "./data";
 import type { PlacedStop } from "./stops";
 import { look } from "./post";
+import { ghost, ghostRec, saveGhost } from "./ghost";
+import { SUN, dusk, moodNow } from "./mood";
 
 export type CamMode = "chase" | "onboard" | "tv" | "heli";
 export const CAM_MODES: CamMode[] = ["chase", "onboard", "tv", "heli"];
@@ -31,7 +33,21 @@ export const tele = {
   throttle: 0,
   tunnel: 0,
   kerb: 0,
+  /** 0..1, how hard the tyres are working sideways (squeal near 1) */
+  slip: 0,
+  /** 0..1, grinding along the Armco (scrape sound, sparks) */
+  scrape: 0,
+  /** 0..1, set on the frame the car hits the barrier, scaled by speed (thud) */
+  hit: 0,
+  /** which side the barrier is on: +1 left, -1 right */
+  wall: 1,
+  y: 0,
+  heading: 0,
+  /** the lap clock is running (the car has crossed the line once) */
+  timing: false,
 };
+// the best lap survives reloads, with its ghost
+tele.bestMs = ghost.best?.ms ?? 0;
 
 const VMAX = 36; // m/s, ~130 km/h: a relaxed tour of the lap, not a race pace
 const BRAKE = 26; // m/s^2, ~2.7 g, scaled to the gentler top speed
@@ -51,6 +67,8 @@ const wrap = (a: number) => {
   return a;
 };
 const side = new THREE.Vector3();
+// visitors who ask for reduced motion get a steady camera: no road buzz, kerb chatter or impact jolt
+const calm = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export default function Drive({
   m,
@@ -85,6 +103,7 @@ export default function Drive({
       tunnel: 0,
       kerb: 0,
       adapt: 0,
+      jolt: 0,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [m],
@@ -102,6 +121,8 @@ export default function Drive({
     s.idx = i;
     s.started = false;
     s.armed = false;
+    tele.timing = false;
+    ghostRec.reset();
     tele.lapMs = 0;
     tele.lap = 1;
   };
@@ -218,17 +239,22 @@ export default function Drive({
       // after the flag the car coasts to a stop on its own
       const brakeIn = driving ? (input.down ? 1 : 0) : s.speed > 0.5 ? 0.35 : 0;
       const brake = Math.max(brakeIn, over > 3 ? Math.min(0.3, over / 20) : 0);
-      const drag = 0.00072 * v * v + 0.4;
-      let a = throttle * 7 * Math.max(0, 1 - (v / VMAX) ** 2.2) - drag;
+      // drag always opposes the direction of travel (a reversing car slows too, it doesn't creep backwards)
+      const drag = (0.00072 * v * v + 0.4) * Math.sign(v);
+      // |v|: a negative number to the power 2.2 is NaN, which used to break the car after reversing
+      let a = throttle * 7 * Math.max(0, 1 - (Math.abs(v) / VMAX) ** 2.2) - drag;
       if (brake)
         a = v > 0.5 ? -BRAKE * brake * (0.55 + 0.45 * Math.min(1, v / 25)) - drag : -6;
       s.speed = Math.max(-8, Math.min(VMAX, v + a * dt));
       if (!throttle && !brake && Math.abs(s.speed) < 0.3) s.speed = 0;
+      if (!Number.isFinite(s.speed)) s.speed = 0;
       // bicycle-model yaw, capped by tyre grip
       const steerAngle = s.steer * STEER_MAX * (1 / (1 + Math.abs(v) / 38));
       let yaw = (s.speed * Math.tan(steerAngle)) / WHEELBASE;
       const cap = GRIP / Math.max(4, Math.abs(s.speed));
       yaw = Math.max(-cap, Math.min(cap, yaw));
+      // lateral load against what the tyres can give: the squeal starts well before the grip runs out
+      tele.slip = Math.min(1, Math.abs(s.speed * yaw) / (GRIP * 0.75));
       s.heading += yaw * dt;
       s.x += Math.sin(s.heading) * s.speed * dt;
       s.z += Math.cos(s.heading) * s.speed * dt;
@@ -242,7 +268,16 @@ export default function Drive({
     sideOf(t, side);
     const lat = (s.x - p.x) * side.x + (s.z - p.z) * side.z;
     tele.contact = Math.max(0, tele.contact - dt * 3);
+    tele.hit = 0;
+    let scrape = 0;
     if (Math.abs(lat) > CLAMP) {
+      // the first frame against the wall is the impact; staying on it is a scrape
+      if (tele.contact < 0.5 && Math.abs(s.speed) > 4) {
+        tele.hit = Math.min(1, Math.abs(s.speed) / 25);
+        s.jolt = Math.max(s.jolt, tele.hit);
+      }
+      scrape = Math.min(1, Math.abs(s.speed) / 20);
+      tele.wall = Math.sign(lat) || 1;
       const over = lat - Math.sign(lat) * CLAMP;
       s.x -= side.x * over;
       s.z -= side.z * over;
@@ -255,6 +290,7 @@ export default function Drive({
       if (Math.abs(d) < Math.PI / 2) s.heading += d * Math.min(1, dt * 6);
       tele.contact = 1;
     }
+    tele.scrape += (scrape - tele.scrape) * Math.min(1, dt * 10);
 
     // height + pitch from the road
     const q = pts[(s.idx + 1) % n];
@@ -284,11 +320,15 @@ export default function Drive({
           tele.lastMs = lap;
           tele.bestMs = tele.bestMs ? Math.min(tele.bestMs, lap) : lap;
           tele.lap += 1;
+          saveGhost(lap);
         }
         s.armed = true;
         s.lapStart = now;
+        ghostRec.reset();
       }
       tele.lapMs = now - s.lapStart;
+      tele.timing = s.armed;
+      if (s.armed) ghostRec.push(tele.lapMs, s.x, y, s.z, s.heading);
       // career stops: driving under a gantry opens its card
       const step = (s.idx - prev + n) % n;
       if (step > 0 && step < 30) {
@@ -314,6 +354,8 @@ export default function Drive({
     );
     tele.x = s.x;
     tele.z = s.z;
+    tele.y = y;
+    tele.heading = s.heading;
     tele.idx = s.idx;
     const nextC = corners.find((c) => c.i > s.idx + 2) ?? corners[0];
     tele.next = nextC.name;
@@ -375,12 +417,19 @@ export default function Drive({
     const onKerb = Math.abs(lat) > TRACK_W / 2 - 0.25 && Math.abs(s.speed) > 3 ? 1 : 0;
     s.kerb += (onKerb - s.kerb) * Math.min(1, dt * 12);
     tele.kerb = s.kerb;
-    if (driving && (cam === "chase" || cam === "onboard")) {
+    if (driving && !calm && (cam === "chase" || cam === "onboard")) {
       const sp = Math.min(1, Math.abs(s.speed) / VMAX);
       const amp = (cam === "onboard" ? 0.018 : 0.01) * sp * sp + s.kerb * (cam === "onboard" ? 0.045 : 0.03);
       const tt = s.t * 41;
       cam3.position.y += Math.sin(tt) * Math.sin(tt * 1.7 + 1.3) * amp;
       cam3.position.x += Math.sin(tt * 1.3 + 0.7) * amp * 0.5;
+    }
+    // a hit on the Armco jolts the camera, then it settles
+    s.jolt = Math.max(0, s.jolt - dt * 2.5);
+    if (driving && !calm && s.jolt > 0 && cam !== "heli") {
+      const j = s.jolt * s.jolt * (cam === "onboard" ? 0.22 : 0.14);
+      cam3.position.x += Math.sin(s.t * 63) * j;
+      cam3.position.y += Math.sin(s.t * 51 + 2) * j * 0.7;
     }
     // dev-only: window.__mc.orbit = [angleRad, dist, height, x?, z?, y?] parks the camera around the car for inspection
     const orbit = import.meta.env.DEV ? ((window as any).__mc?.orbit as number[] | undefined) : undefined;
@@ -414,13 +463,20 @@ export default function Drive({
     s.tunnel += (inside - s.tunnel) * Math.min(1, dt * 3);
     tele.tunnel = s.tunnel;
     const sky = state.scene.getObjectByName("sky") as THREE.HemisphereLight | undefined;
-    if (sky) sky.intensity = 0.7 * (1 - 0.65 * s.tunnel);
-    (state.scene as any).environmentIntensity = 0.6 * (1 - 0.7 * s.tunnel);
+    const md = moodNow();
+    if (sky) {
+      // the sky's cool blue gives way to the warm sodium strips overhead
+      sky.intensity = md.hemiIntensity * (1 - 0.35 * s.tunnel);
+      sky.color.set(md.hemiSky).lerp(TUNNEL_SKY, s.tunnel);
+      sky.groundColor.set(md.hemiGround).lerp(TUNNEL_GROUND, s.tunnel);
+    }
+    (state.scene as any).environmentIntensity = 0.6 * (1 - 0.92 * s.tunnel) * (md.end ? 1 - 0.45 * dusk.t : 1); // no blue sky to reflect underground
     // eye adaptation: the eye opens up in the dark tunnel (quickly) and closes again only slowly after
-    // the exit, so the harbour flares white for a moment before it settles
+    // the exit, so the harbour flares white for a moment before it settles. Kept modest: exposure is
+    // applied before bloom, and a big boost pushes the whole frame past the bloom threshold into a haze
     const rate = s.tunnel > s.adapt ? 1.4 : 0.55;
     s.adapt += (s.tunnel - s.adapt) * Math.min(1, dt * rate);
-    look.exposure = 0.95 * (1 + 1.1 * s.adapt);
+    look.exposure = md.exposure * (1 + 0.5 * s.adapt);
 
     // keep the sun's shadow box on whatever we are looking at
     const sun = state.scene.getObjectByName("sun") as
@@ -445,5 +501,7 @@ export default function Drive({
   );
 }
 
-/** Late-afternoon Riviera sun from the south-west, low enough to throw long shadows down the streets. */
-export const SUN_DIR = new THREE.Vector3(-0.6, 0.42, 0.62).normalize();
+/** Direction towards the sun; set by the lighting mood (mood.ts), late-afternoon south-west by default. */
+export const SUN_DIR = SUN;
+const TUNNEL_SKY = new THREE.Color("#ffc98a");
+const TUNNEL_GROUND = new THREE.Color("#3a3026");

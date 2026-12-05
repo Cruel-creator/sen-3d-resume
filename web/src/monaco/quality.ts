@@ -41,6 +41,9 @@ function pick(): Tier {
   return WEAK_GPU.test(gpuName()) ? 'low' : 'high'
 }
 
+// phones are viewed close up, so the resolution floor is higher there (below ~0.75 the road turns to blocks)
+const touchScreen = () => !!window.matchMedia?.('(pointer: coarse)').matches
+
 let cached: Quality | null = null
 
 export function quality(): Quality {
@@ -49,7 +52,7 @@ export function quality(): Quality {
   cached =
     tier === 'high'
       ? { tier, dpr: [1, 1.75], minDpr: 0.85, shadowMap: 2048, cityShadows: true, fancySea: true }
-      : { tier, dpr: [1, 1.25], minDpr: 0.6, shadowMap: 1024, cityShadows: false, fancySea: false }
+      : { tier, dpr: [1, 1.25], minDpr: touchScreen() ? 0.75 : 0.6, shadowMap: 1024, cityShadows: false, fancySea: false }
   if (import.meta.env.DEV) console.info(`[monaco] quality: ${tier} (${gpuName()})`)
   return cached
 }

@@ -1,18 +1,22 @@
 // Chirag GP: the real Monte Carlo street circuit rebuilt from OpenStreetMap, with the career stops on the lap.
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Environment, Sky } from '@react-three/drei'
+import { Environment, Sky, useProgress } from '@react-three/drei'
 import * as THREE from 'three'
 import { bindKeyboard, setInput } from '../game/input'
 import { useGame } from '../game/store'
 import { Intro, Podium, Progress, RESUME_HREF, Radio, StopCard, Toast } from '../game/Overlay'
 import { quality } from './quality'
 import Post from './post'
+import { night } from './textures'
 import { placeStops, StopGantries, type PlacedStop } from './stops'
 import { loadMonaco, type Monaco as MonacoData } from './data'
 import World from './World'
 import Landmarks from './landmarks'
 import Sound, { toggleSound, useSound } from './sound'
+import Sparks from './sparks'
+import Ghost from './ghost'
+import { MOODS, SUN, cycleMood, dusk, moodNow, useMood } from './mood'
 import Drive, { CAM_MODES, SUN_DIR, tele, type CamMode } from './Drive'
 import './monaco.css'
 
@@ -93,6 +97,46 @@ function Warmup({ onDone }: { onDone: () => void }) {
   return null
 }
 
+/**
+ * The loading screen, in the boot screen's look (index.html), with real stages: the circuit data, then the
+ * car and textures (three's loading manager), then the shader warm-up. It fades out once frames are drawing.
+ */
+function Loader({ m, warm, ready, err }: { m: boolean; warm: boolean; ready: boolean; err: string }) {
+  const { active, progress } = useProgress()
+  const [gone, setGone] = useState(false)
+  // three's loader adds files as it discovers them, so its percentage can step back; the bar never does
+  const shown = useRef(0)
+  useEffect(() => {
+    if (!ready) return
+    const t = window.setTimeout(() => setGone(true), 600)
+    return () => window.clearTimeout(t)
+  }, [ready])
+  if (gone) return null
+  const [line, target] = err
+    ? [`Could not load the circuit. Try a refresh.`, 0]
+    : !m
+      ? ['Surveying Monte Carlo…', 0.15]
+      : active || progress < 100
+        ? ['Rolling the car out of the garage…', 0.3 + (0.45 * progress) / 100]
+        : !warm
+          ? ['Warming the tyres…', 0.85]
+          : ['Lights out…', 1]
+  const p = (shown.current = Math.max(shown.current, target))
+  return (
+    <div className={`cg-boot${ready ? ' out' : ''}`} role="status" aria-live="polite">
+      <div className="cg-boot-in">
+        <div className="cg-boot-eyebrow">Chirag GP · Monte Carlo</div>
+        <p className="cg-boot-line">{line}</p>
+        {!err && (
+          <div className="cg-boot-bar">
+            <i style={{ transform: `scaleX(${p})` }} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 const CAM_LABEL: Record<CamMode, string> = { chase: 'Chase', onboard: 'Onboard', tv: 'TV', heli: 'Heli' }
 
 function Minimap({ m, stops }: { m: MonacoData; stops: PlacedStop[] }) {
@@ -147,6 +191,14 @@ function Hud({ m, stops, cam, onCam }: { m: MonacoData; stops: PlacedStop[]; cam
   const radioOpen = useGame((g) => g.radioOpen)
   const setRadio = useGame((g) => g.setRadio)
   const sound = useSound()
+  const mood = useMood()
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'KeyL' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) cycleMood()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const r = {
     kmh: useRef<HTMLSpanElement>(null),
     gear: useRef<HTMLSpanElement>(null),
@@ -157,6 +209,7 @@ function Hud({ m, stops, cam, onCam }: { m: MonacoData; stops: PlacedStop[]; cam
     best: useRef<HTMLSpanElement>(null),
     next: useRef<HTMLSpanElement>(null),
     nextM: useRef<HTMLSpanElement>(null),
+    say: useRef<HTMLParagraphElement>(null),
   }
   useEffect(() => {
     let raf = 0
@@ -173,6 +226,8 @@ function Hud({ m, stops, cam, onCam }: { m: MonacoData; stops: PlacedStop[]; cam
       set('best', fmt(tele.bestMs))
       set('next', tele.next)
       set('nextM', `${Math.round(tele.nextM / 10) * 10} m`)
+      // screen readers hear each finished lap once, not a clock ticking every frame
+      if (tele.lastMs) set('say', `Lap complete in ${fmt(tele.lastMs)}. Best ${fmt(tele.bestMs)}.`)
       if (r.rpm.current) r.rpm.current.style.transform = `scaleX(${tele.rpm.toFixed(3)})`
       raf = requestAnimationFrame(tick)
     }
@@ -182,7 +237,8 @@ function Hud({ m, stops, cam, onCam }: { m: MonacoData; stops: PlacedStop[]; cam
   }, [])
   return (
     <>
-      <div className="mc-timing" role="status">
+      <p className="mc-sr" aria-live="polite" ref={r.say} />
+      <div className="mc-timing" role="group" aria-label="Lap timing">
         <div className="mc-lap">
           LAP <span ref={r.lap}>1</span>
         </div>
@@ -220,6 +276,9 @@ function Hud({ m, stops, cam, onCam }: { m: MonacoData; stops: PlacedStop[]; cam
       <div className="mc-actions">
         <button className="gp-btn small" onClick={() => setRadio(!radioOpen)} aria-pressed={radioOpen}>
           Ask Chirag
+        </button>
+        <button className="gp-btn small" onClick={cycleMood} aria-label={`Light: ${MOODS[mood].label}. Change (L)`}>
+          {MOODS[mood].label}
         </button>
         <button className="gp-btn small" onClick={toggleSound} aria-pressed={sound} aria-label={`Sound ${sound ? 'on' : 'off'} (M)`}>
           {sound ? 'Sound on' : 'Sound off'}
@@ -298,7 +357,13 @@ export default function Monaco() {
     return () => window.removeEventListener('keydown', onKey)
   }, [driving, ready, phase, start])
 
+  const moodId = useMood()
+  const md = MOODS[moodId]
+  // the evening's sunset moves with the race (DuskDriver)
+  const skyRef = useRef<any>(null)
+  const lv = moodNow()
   const sun = SUN_DIR.clone().multiplyScalar(1000)
+  const sky = { turbidity: lv.turbidity, rayleigh: lv.rayleigh, mieCoefficient: lv.mie, mieDirectionalG: 0.88 }
   const box = q.tier === 'high' ? 140 : 90
 
   return (
@@ -313,20 +378,23 @@ export default function Monaco() {
           camera={{ fov: 42, near: 0.5, far: 24000, position: [600, 300, 600] }}
         >
           {/* sea haze: distant hills and towers fade into a warm blue-grey */}
-          <fog attach="fog" args={['#c4cfd6', 260, 5200]} />
-          <Sky sunPosition={[sun.x, sun.y, sun.z]} turbidity={8} rayleigh={1.5} mieCoefficient={0.008} mieDirectionalG={0.88} distance={20000} />
+          <fog attach="fog" args={[md.fog, 260, 5200]} />
+          <Sky ref={skyRef} sunPosition={[sun.x, sun.y, sun.z]} {...sky} distance={20000} />
+          {m && <DuskDriver n={m.track.pts.length} sky={skyRef} />}
           <Suspense fallback={null}>
             {/* reflections come from the same sky, so the sea mirrors what you see (no HDR download) */}
-            <Environment resolution={q.tier === 'high' ? 128 : 64} environmentIntensity={0.6}>
-              <Sky sunPosition={[sun.x, sun.y, sun.z]} turbidity={8} rayleigh={1.5} mieCoefficient={0.008} mieDirectionalG={0.88} distance={1000} />
+            {/* keyed by mood: the reflection cube is drawn once, so a new mood redraws it (the evening's
+                sunset dims it from Drive.tsx instead: redrawing it during the race cost ~40% of the frame rate) */}
+            <Environment key={moodId} resolution={q.tier === 'high' ? 128 : 64} environmentIntensity={0.6}>
+              <Sky sunPosition={[sun.x, sun.y, sun.z]} {...sky} distance={1000} />
             </Environment>
             <Ready onReady={() => setReady(true)} />
           </Suspense>
-          <hemisphereLight name="sky" args={['#d6e4ef', '#c9b38a', 0.7]} />
+          <hemisphereLight name="sky" args={[md.hemiSky, md.hemiGround, md.hemiIntensity]} />
           <directionalLight
             name="sun"
-            color="#ffd6a3"
-            intensity={3.3}
+            color={md.sunColor}
+            intensity={md.sunIntensity}
             castShadow
             shadow-mapSize={[q.shadowMap, q.shadowMap]}
             shadow-bias={-0.0004}
@@ -343,6 +411,10 @@ export default function Monaco() {
           <StopGantries m={m} stops={stops} />
           <Drive m={m} cam={cam} stops={stops} />
           <Sound cam={cam} />
+          <Sparks />
+          <Suspense fallback={null}>
+            <Ghost />
+          </Suspense>
           <Post tier={q.tier} />
           <Governor min={q.minDpr} max={Math.min(q.dpr[1], window.devicePixelRatio || 1)} />
           {/* last, so everything above is in the scene when it compiles */}
@@ -350,11 +422,7 @@ export default function Monaco() {
         </Canvas>
       )}
 
-      {!ready && (
-        <div className="mc-loading">
-          <p>{err ? `Could not load the circuit: ${err}` : 'Surveying Monte Carlo…'}</p>
-        </div>
-      )}
+      <Loader m={!!m} warm={warm} ready={ready} err={err} />
 
       {m && ready && phase === 'intro' && <Intro />}
       {m && ready && phase === 'finished' && <Podium />}
@@ -369,4 +437,33 @@ export default function Monaco() {
       </p>
     </div>
   )
+}
+
+/** Moves the evening's sunset with the race (start of the lap to the flag) and pushes the blended mood into
+ *  the sky dome, haze and sun every frame. Other moods have no `end`, so for them this only holds still. */
+function DuskDriver({ n, sky }: { n: number; sky: { current: any } }) {
+  const phase = useGame((g) => g.phase)
+  useFrame((st, dt) => {
+    // the grid sits just behind the line (high idx): count it as the start until the lap clock runs
+    const onGrid = !tele.timing && tele.idx > n * 0.97
+    const target = phase === 'intro' ? 0 : phase === 'finished' ? 1 : onGrid ? 0 : tele.idx / n
+    dusk.t += (target - dusk.t) * Math.min(1, dt * 0.6)
+    const md = moodNow()
+    // windows and street lamps come on over the second half of the evening's lap
+    night.value = md.end ? THREE.MathUtils.smoothstep(dusk.t, 0.4, 0.9) : 0
+    if (st.scene.fog) (st.scene.fog as THREE.Fog).color.set(md.fog)
+    const sun = st.scene.getObjectByName('sun') as THREE.DirectionalLight | undefined
+    if (sun) {
+      sun.color.set(md.sunColor)
+      sun.intensity = md.sunIntensity
+    }
+    const u = sky.current?.material?.uniforms
+    if (u) {
+      u.sunPosition.value.copy(SUN).multiplyScalar(1000)
+      u.turbidity.value = md.turbidity
+      u.rayleigh.value = md.rayleigh
+      u.mieCoefficient.value = md.mie
+    }
+  })
+  return null
 }

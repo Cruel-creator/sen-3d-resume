@@ -467,6 +467,9 @@ glb = os.path.join(WEB, 'cg27.glb')
 bpy.ops.export_scene.gltf(
     filepath=glb, export_format='GLB', use_selection=True, export_apply=True, export_yup=True,
     export_texcoords=False, export_normals=True, export_materials='EXPORT', export_cameras=False, export_lights=False,
+    # Draco: 2.4 MB of geometry down to ~0.3 MB; the site decodes it with public/draco (see F1Model.tsx)
+    export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
+    export_draco_position_quantization=14, export_draco_normal_quantization=10,
 )
 print('GLB', glb, os.path.getsize(glb))
 

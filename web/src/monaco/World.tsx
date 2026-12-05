@@ -7,7 +7,85 @@ import { buildWorld } from './build'
 import { quality } from './quality'
 import { patchCrowdSeats, Spectators } from './crowd'
 import { applyAo, splitIntoTiles } from './tiles'
-import { addDetailMap, asphaltTexture, boardTexture, crowdTexture, facadeAtlas, fenceTexture, kerbTexture, patchFacade, photoTexture, towerTexture, waterNormalTexture } from './textures'
+import { addDetailMap, asphaltTexture, boardTexture, crowdTexture, facadeAtlas, fenceTexture, kerbTexture, night, patchFacade, patchTowerWindows, photoTexture, towerTexture, waterNormalTexture } from './textures'
+import { lampGeometry, lampLens, lampMatrices, lampPool, poolTexture, rooftopGeometry, treeGeometries, treeMatrices } from './scenery'
+
+// harbour swell: moored yachts bob and roll gently, each on its own phase (in the vertex shader, so it
+// costs nothing per boat on the CPU)
+const swell = { uTime: { value: 0 } }
+function patchSwell(mat: THREE.MeshStandardMaterial) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, swell)
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 ip = vec3(instanceMatrix[3]);
+          float ph = ip.x * 0.13 + ip.z * 0.07;
+          transformed.y += sin(uTime * 0.7 + ph) * 0.12 + transformed.x * sin(uTime * 0.9 + ph * 1.7) * 0.03;
+        #endif`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'yacht-swell'
+}
+
+/** Trees with a per-instance tint, so a hillside of the same three models never reads as one green. */
+function Trees({ geometry, matrices, colours, material }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; colours: THREE.Color[]; material: THREE.Material }) {
+  const ref = useRef<THREE.InstancedMesh>(null)
+  useEffect(() => {
+    const m = ref.current
+    if (!m) return
+    matrices.forEach((x, i) => {
+      m.setMatrixAt(i, x)
+      m.setColorAt(i, colours[i])
+    })
+    m.instanceMatrix.needsUpdate = true
+    if (m.instanceColor) m.instanceColor.needsUpdate = true
+    m.computeBoundingSphere()
+  }, [matrices, colours])
+  if (!matrices.length) return null
+  return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} receiveShadow />
+}
+
+/** Hillside trees, street lamps (lit with the dusk) and rooftop kit: see scenery.ts. */
+function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; high: boolean }) {
+  const s = useMemo(() => {
+    const trees = treeMatrices(m, g.buildings, high ? 4200 : 1400)
+    return { geo: treeGeometries(), trees, lamps: lampMatrices(m), lamp: lampGeometry(), lens: lampLens(), pool: lampPool(), roofs: rooftopGeometry(g.buildings) }
+  }, [m, g, high])
+  const mats = useMemo(
+    () => ({
+      // a touch of self-light: leaves let light through, so backlit trees never go pure black
+      tree: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#1b2410' }),
+      lamp: new THREE.MeshLambertMaterial({ vertexColors: true }),
+      lens: new THREE.MeshBasicMaterial({ color: '#3a3329', toneMapped: false }),
+      pool: new THREE.MeshBasicMaterial({ map: poolTexture(), color: '#ffb469', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10 }),
+      roof: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
+    }),
+    [],
+  )
+  const off = useMemo(() => new THREE.Color('#3a3329'), [])
+  const on = useMemo(() => new THREE.Color('#ffc27a').multiplyScalar(2.2), [])
+  useFrame(() => {
+    const k = night.value
+    mats.lens.color.copy(off).lerp(on, k)
+    // pools only show once it is properly dark (k squared), and stay subtle
+    mats.pool.opacity = 0.32 * k * k
+  })
+  return (
+    <>
+      <Trees geometry={s.geo.pine} matrices={s.trees.matrices.pine} colours={s.trees.colours.pine} material={mats.tree} />
+      <Trees geometry={s.geo.cypress} matrices={s.trees.matrices.cypress} colours={s.trees.colours.cypress} material={mats.tree} />
+      <Trees geometry={s.geo.bush} matrices={s.trees.matrices.bush} colours={s.trees.colours.bush} material={mats.tree} />
+      <Instances geometry={s.lamp} matrices={s.lamps.lamps} material={mats.lamp} cast={high} />
+      <Instances geometry={s.lens} matrices={s.lamps.lamps} material={mats.lens} cast={false} />
+      <Instances geometry={s.pool} matrices={s.lamps.pools} material={mats.pool} cast={false} />
+      <mesh geometry={s.roofs} material={mats.roof} receiveShadow />
+    </>
+  )
+}
 
 function Instances({ geometry, matrices, material, cast = true }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; material: THREE.Material; cast?: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null)
@@ -151,6 +229,8 @@ export default function World({ m }: { m: Monaco }) {
       // lighting is baked into the tunnel's vertex colours (geometry.ts), so it draws unlit
       tunnel: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
       tunnelLight: new THREE.MeshBasicMaterial({ color: '#ffe2b0', toneMapped: false, side: THREE.DoubleSide }),
+      // amber lamps along the walls: brighter than white so they bloom into a warm streak
+      tunnelWallLight: new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffa64a').multiplyScalar(1.6), toneMapped: false, side: THREE.DoubleSide }),
       line: new THREE.MeshStandardMaterial({ color: '#f4f4f0', roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
       palm: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }),
       yacht: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.1 }),
@@ -158,11 +238,16 @@ export default function World({ m }: { m: Monaco }) {
     }
     // real aggregate under the painted lines: the canvas map keeps the markings, the photo adds the stone
     patchFacade(out.walls)
+    patchTowerWindows(out.tower)
     addDetailMap(out.asphalt, photoTexture('asphalt_track_diff_512.jpg', ROAD_TILE), 8.4)
     return out
   }, [])
 
   const postGeo = useMemo(() => new THREE.CylinderGeometry(0.05, 0.05, 4.4, 5), [])
+  useMemo(() => patchSwell(mats.yacht as THREE.MeshStandardMaterial), [mats])
+  useFrame((st) => {
+    swell.uTime.value = st.clock.elapsedTime
+  })
 
   const q = quality()
   const city = q.cityShadows
@@ -236,8 +321,10 @@ export default function World({ m }: { m: Monaco }) {
       <Tiled tiles={t.fence} material={mats.fence} receive={false} />
       <mesh geometry={g.track.tunnelWalls} material={mats.tunnel} castShadow />
       <mesh geometry={g.track.tunnelLights} material={mats.tunnelLight} />
+      <mesh geometry={g.track.tunnelWallLights} material={mats.tunnelWallLight} />
       <Instances geometry={postGeo} matrices={g.track.posts} material={mats.post} cast={false} />
       <Instances geometry={g.palm} matrices={g.palms} material={mats.palm} cast={city} />
+      <Scenery m={m} g={g} high={q.tier === 'high'} />
       <Instances geometry={g.yacht} matrices={g.yachts} material={mats.yacht} cast={city} />
     </group>
   )

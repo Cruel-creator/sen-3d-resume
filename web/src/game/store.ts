@@ -7,6 +7,8 @@ interface GameState {
   phase: Phase
   visited: string[]
   activeStop: string | null
+  /** The open card was reopened from the progress list, so it stays until closed. */
+  pinned: boolean
   lapStart: number | null
   lapTime: number | null
   toast: string | null
@@ -18,6 +20,7 @@ interface GameState {
   start: () => void
   visit: (id: string) => void
   closeStop: () => void
+  reopen: (id: string) => void
   crossLine: () => void
   setToast: (t: string | null) => void
   setRadio: (open: boolean) => void
@@ -29,6 +32,7 @@ export const useGame = create<GameState>((set, get) => ({
   phase: 'intro',
   visited: [],
   activeStop: null,
+  pinned: false,
   lapStart: null,
   lapTime: null,
   toast: null,
@@ -40,9 +44,10 @@ export const useGame = create<GameState>((set, get) => ({
   start: () => set({ phase: 'racing', lapStart: performance.now(), visited: [], lapTime: null }),
   visit: (id) => {
     const { visited } = get()
-    set({ activeStop: id, visited: visited.includes(id) ? visited : [...visited, id] })
+    set({ activeStop: id, pinned: false, visited: visited.includes(id) ? visited : [...visited, id] })
   },
-  closeStop: () => set({ activeStop: null }),
+  closeStop: () => set({ activeStop: null, pinned: false }),
+  reopen: (id) => set((s) => ({ activeStop: s.activeStop === id ? null : id, pinned: true })),
   crossLine: () => {
     const { visited, lapStart, phase } = get()
     if (phase !== 'racing') return

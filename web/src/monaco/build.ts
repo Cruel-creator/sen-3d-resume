@@ -73,7 +73,7 @@ export function buildWorld(m: Monaco) {
       )
     })
   console.info(`[monaco] world built in ${Math.round(performance.now() - t0)} ms`)
-  return { stands, tyres, terrain, city, roads, green, pools, piers, track, mountains, palm, palms, yacht, yachts }
+  return { buildings, stands, tyres, terrain, city, roads, green, pools, piers, track, mountains, palm, palms, yacht, yachts }
 }
 
 export type WorldGeometry = ReturnType<typeof buildWorld>

@@ -9,7 +9,7 @@ const DEPTH = 13
 const RAKE = 8
 
 /** Coarse occupancy of building footprints (bounding boxes), so stands never clip into the city. */
-function occupancy(m: Monaco, buildings: Building[]) {
+export function occupancy(m: Monaco, buildings: Building[]) {
   const S = 4
   const { minX, minZ, maxX, maxZ } = m.bounds
   const w = Math.ceil((maxX - minX) / S), h = Math.ceil((maxZ - minZ) / S)

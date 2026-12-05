@@ -23,6 +23,16 @@
 .mc-root canvas {
   display: block;
 }
+/* read by screen readers, not shown */
+.mc-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 .mc-root kbd {
   display: inline-block;
   min-width: 1.7em;
@@ -32,16 +42,6 @@
   border-radius: 4px;
   font: 700 12px/1.4 var(--ui);
   text-align: center;
-}
-
-.mc-loading {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: var(--ink);
-  font: 600 18px/1 var(--ui);
-  letter-spacing: 0.06em;
 }
 
 .mc-cam:focus-visible {
@@ -476,5 +476,38 @@
     /* right of the centred Next pill, and clear of the pedals below */
     width: min(340px, calc(50vw - 130px));
     max-height: calc(100vh - 116px - 96px);
+  }
+  /* keep the road clear: one slim row of buttons, stop badges without names, Next pill just under the row */
+  .mc-actions {
+    gap: 6px;
+    flex-wrap: nowrap;
+    max-width: none;
+  }
+  .mc-actions .gp-btn.small {
+    padding: 7px 12px;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+  .mc-next {
+    top: 52px;
+  }
+  .mc-root .gp-progress {
+    gap: 4px;
+  }
+  .mc-root .gp-progress li {
+    padding: 3px;
+  }
+  .mc-root .gp-progress li span {
+    display: none;
+  }
+}
+
+/* any touch screen: stop badges only (names show on the stop card itself) */
+@media (pointer: coarse) {
+  .mc-root .gp-progress li {
+    padding: 3px;
+  }
+  .mc-root .gp-progress li span {
+    display: none;
   }
 }

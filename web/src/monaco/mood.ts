@@ -1,0 +1,167 @@
+// Lighting moods for the Monaco circuit: a cool evening whose sun sets over the lap (the default), late
+// afternoon, golden hour or early morning. Each mood moves the sun and retunes sky, haze, ambient light and
+// exposure. Cycled with the HUD's Mood button or L, and remembered on this device.
+import { useSyncExternalStore } from 'react'
+import * as THREE from 'three'
+
+export type MoodId = 'evening' | 'afternoon' | 'golden' | 'morning'
+
+export interface Mood {
+  label: string
+  /** direction towards the sun */
+  sun: [number, number, number]
+  sunColor: string
+  sunIntensity: number
+  hemiSky: string
+  hemiGround: string
+  hemiIntensity: number
+  fog: string
+  turbidity: number
+  rayleigh: number
+  mie: number
+  exposure: number
+  /** Where the mood ends up by the finish line: the race drives `dusk.t` from 0 (start) to 1 (finish). */
+  end?: Partial<Omit<Mood, 'label' | 'end'>>
+}
+
+export const MOODS: Record<MoodId, Mood> = {
+  evening: {
+    label: 'Evening',
+    // cool and hazy at the start, a soft low sun over the sea; by the flag it sits on the horizon in a red sky
+    sun: [-0.74, 0.2, 0.64],
+    sunColor: '#ffc48f',
+    sunIntensity: 1.9,
+    hemiSky: '#b3c2d4',
+    hemiGround: '#8a8178',
+    hemiIntensity: 0.72,
+    fog: '#b4bcc6',
+    turbidity: 7,
+    rayleigh: 2.2,
+    mie: 0.01,
+    exposure: 1.0,
+    end: {
+      sun: [-0.8, 0.012, 0.6],
+      sunColor: '#ff5a2e',
+      sunIntensity: 1.25,
+      hemiSky: '#7f7fa8',
+      hemiGround: '#5c4640',
+      hemiIntensity: 0.64,
+      fog: '#b98a80',
+      turbidity: 13,
+      rayleigh: 3.6,
+      mie: 0.022,
+      exposure: 1.34,
+    },
+  },
+  afternoon: {
+    label: 'Afternoon',
+    sun: [-0.6, 0.42, 0.62],
+    sunColor: '#ffd6a3',
+    sunIntensity: 3.3,
+    hemiSky: '#d6e4ef',
+    hemiGround: '#c9b38a',
+    hemiIntensity: 0.7,
+    fog: '#c4cfd6',
+    turbidity: 8,
+    rayleigh: 1.5,
+    mie: 0.008,
+    exposure: 0.95,
+  },
+  golden: {
+    label: 'Golden hour',
+    // low over the sea to the west: long shadows down the streets, warm faces on the buildings
+    sun: [-0.78, 0.15, 0.6],
+    sunColor: '#ffad66',
+    sunIntensity: 3.0,
+    hemiSky: '#e6cdb4',
+    hemiGround: '#8f6f50',
+    hemiIntensity: 0.55,
+    fog: '#dcbfa0',
+    turbidity: 10,
+    rayleigh: 2.6,
+    mie: 0.012,
+    exposure: 1.02,
+  },
+  morning: {
+    label: 'Morning',
+    // up behind the Alps to the east: cool, clean light and a crisp blue sky
+    sun: [0.62, 0.36, -0.7],
+    sunColor: '#fff1dc',
+    sunIntensity: 3.0,
+    hemiSky: '#dbe8f4',
+    hemiGround: '#b4ad98',
+    hemiIntensity: 0.78,
+    fog: '#d2dde6',
+    turbidity: 4.5,
+    rayleigh: 1.1,
+    mie: 0.006,
+    exposure: 0.95,
+  },
+}
+
+const ORDER: MoodId[] = ['evening', 'afternoon', 'golden', 'morning']
+const KEY = 'cg-mood'
+
+let id: MoodId = (() => {
+  try {
+    const v = localStorage.getItem(KEY) as MoodId | null
+    return v && v in MOODS ? v : 'evening'
+  } catch {
+    return 'evening'
+  }
+})()
+
+/** Direction towards the sun for the current mood (mutated in place, so per-frame readers stay current). */
+export const SUN = new THREE.Vector3()
+const apply = () => SUN.set(...MOODS[id].sun).normalize()
+apply()
+
+/** How far the sunset has gone: 0 at the start of the race, 1 at the finish (driven from Monaco.tsx). */
+export const dusk = { t: 0 }
+
+const live = { ...MOODS.evening }
+const ca = new THREE.Color()
+const cb = new THREE.Color()
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k
+
+/** The current mood, with an evolving mood (one with `end`) blended to where the race is; keeps SUN in step. */
+export function moodNow(): Mood {
+  const base = MOODS[id]
+  const e = base.end
+  if (!e) return base
+  const k = dusk.t
+  const out = live as unknown as Record<string, unknown>
+  for (const key of Object.keys(base) as (keyof Mood)[]) {
+    if (key === 'end' || key === 'label') continue
+    const a = base[key] as unknown
+    const b = (e as Record<string, unknown>)[key] ?? a
+    if (typeof a === 'number') out[key] = lerp(a, b as number, k)
+    else if (Array.isArray(a)) out[key] = a.map((v, j) => lerp(v, (b as number[])[j], k))
+    else if (typeof a === 'string') out[key] = '#' + ca.set(a).lerp(cb.set(b as string), k).getHexString()
+  }
+  live.label = base.label
+  SUN.set(...live.sun).normalize()
+  return live
+}
+
+const listeners = new Set<() => void>()
+export function cycleMood() {
+  id = ORDER[(ORDER.indexOf(id) + 1) % ORDER.length]
+  apply()
+  try {
+    localStorage.setItem(KEY, id)
+  } catch {
+    /* private mode */
+  }
+  listeners.forEach((l) => l())
+}
+
+export function useMood(): MoodId {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    () => id,
+  )
+}

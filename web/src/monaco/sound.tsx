@@ -1,6 +1,8 @@
 // Race audio with the Web Audio API. The engine is built from two real recordings, looped and re-pitched with
 // the revs: a turbo V6 growl for low revs that hands over to an F1 scream up top, with a starter whir and a
-// catch-and-blip when the race starts. Tyres, wind, kerbs, the tunnel echo and the crowd are synthesised.
+// catch-and-blip when the race starts. Gear changes cut and clack, lifting off at high revs crackles, and the
+// onboard camera hears a heavier, muffled engine through the helmet. Tyres (rolling and squealing), wind,
+// kerbs, Armco scrapes and hits, the tunnel echo and the crowd are synthesised.
 // Starts on the first race (a user gesture), and can be muted with M or the HUD.
 //
 // Engine loops (public/monaco/audio), both CC0 / public domain from freesound.org:
@@ -115,7 +117,15 @@ function build() {
   const tone = filter('lowpass', 1500, 1.4)
   const synth = gain(1)
   const engine = gain(0)
-  mix.connect(shaper).connect(synth).connect(tone).connect(engine).connect(master)
+  // helmet / cockpit body: a low-mid lift the onboard camera turns up
+  const body = ctx.createBiquadFilter()
+  body.type = 'peaking'
+  body.frequency.value = 170
+  body.Q.value = 0.9
+  body.gain.value = 0
+  // gear changes dip this for a few hundredths of a second (the ignition cut)
+  const cut = gain(1)
+  mix.connect(shaper).connect(synth).connect(tone).connect(body).connect(cut).connect(engine).connect(master)
 
   // recorded engine: two loops, re-pitched with the revs and cross-faded (low revs -> V6, high revs -> F1)
   const lo = gain(0)
@@ -185,10 +195,47 @@ function build() {
   c1.connect(filter('bandpass', 2300, 1.4)).connect(gain(0.5)).connect(crowd)
   crowd.connect(master)
 
-  return { ctx, master, fire, crank, harm, tone, engine, synth, lo, hi, rec, born: now, whine, whineG, send, road, wind, kerbDepth, crowd }
+  // one-shots, each on its own noise source and filter, with an envelope scheduled on the gain:
+  // overrun crackle, the gearbox clack and the thud of a hit
+  const shot = (type: BiquadFilterType, f: number, q: number) => {
+    const bp = filter(type, f, q)
+    const g = gain(0)
+    noise().connect(bp).connect(g).connect(master)
+    return { bp, g }
+  }
+  const pop = shot('bandpass', 900, 1.6)
+  const clack = shot('bandpass', 2600, 2.5)
+  const thud = shot('lowpass', 140, 1)
+  // tyre squeal: two narrow, slowly wandering bands of noise; Armco scrape: bright grinding noise
+  const squeal = gain(0)
+  const sq = noise()
+  const sqA = filter('bandpass', 1250, 14)
+  const sqB = filter('bandpass', 1900, 18)
+  sq.connect(sqA).connect(squeal)
+  sq.connect(sqB).connect(gain(0.6)).connect(squeal)
+  squeal.connect(master)
+  const scrape = gain(0)
+  const grind = gain(0.6)
+  osc('sawtooth', 37).connect(gain(0.4)).connect(grind.gain)
+  noise().connect(filter('bandpass', 3400, 1.1)).connect(grind).connect(scrape).connect(master)
+
+  return {
+    ctx, master, fire, crank, harm, tone, body, cut, engine, synth, lo, hi, rec, born: now, whine, whineG, send,
+    road, wind, kerbDepth, crowd, pop, clack, thud, squeal, sqA, sqB, scrape,
+  }
 }
 
 type Graph = ReturnType<typeof build>
+
+/** A short attack/decay envelope on a one-shot's gain. */
+function env(o: { g: GainNode }, t: number, peak: number, attack: number, decay: number) {
+  const p = o.g.gain
+  p.cancelScheduledValues(t)
+  p.setValueAtTime(0, t)
+  p.linearRampToValueAtTime(peak, t + attack)
+  p.exponentialRampToValueAtTime(0.0001, t + attack + decay)
+  p.setValueAtTime(0, t + attack + decay + 0.001)
+}
 
 /** How loud the car is from each camera (a heli shot hears far less engine than the cockpit). */
 const CAM_GAIN: Record<CamMode, number> = { chase: 1, onboard: 1.15, tv: 0.55, heli: 0.35 }
@@ -197,7 +244,7 @@ export default function Sound({ cam }: { cam: CamMode }) {
   const phase = useGame((g) => g.phase)
   const enabled = useSound()
   const g = useRef<Graph | null>(null)
-  const st = useRef({ load: 0, rpm: 0.3, swell: 0, cheer: 0, t: 0 })
+  const st = useRef({ load: 0, rpm: 0.3, swell: 0, cheer: 0, t: 0, gear: 1, popUntil: 0, nextPop: 0 })
 
   // the race start is a user gesture, so the context may start then
   useEffect(() => {
@@ -212,6 +259,13 @@ export default function Sound({ cam }: { cam: CamMode }) {
     if (phase === 'finished') st.current.cheer = 1
     g.current?.ctx.resume()
   }, [phase, enabled])
+
+  // the stands cheer each career stop as the car drives under its gantry
+  const stop = useGame((g) => g.activeStop)
+  const pinned = useGame((g) => g.pinned)
+  useEffect(() => {
+    if (stop && !pinned) st.current.cheer = Math.max(st.current.cheer, 0.55)
+  }, [stop, pinned])
 
   // pause the audio thread while the tab is hidden
   useEffect(() => {
@@ -260,7 +314,31 @@ export default function Sound({ cam }: { cam: CamMode }) {
     const blip = age > 0.95 && age < 1.35 ? 0.3 : 0
     // revs: idle at a standstill, otherwise the gearbox rpm (0.35..1 across each gear)
     const rpmTarget = (tele.kmh < 3 ? 0.28 + tele.throttle * 0.1 : tele.rpm) + blip
+    // gear changes: an upshift cuts the ignition for a beat and clacks; a downshift blips the revs and pops
+    const gear = tele.gear
+    if (caught && gear > 0 && s.gear > 0 && gear !== s.gear && tele.kmh > 5) {
+      const up = gear > s.gear
+      if (up) {
+        a.cut.gain.cancelScheduledValues(T)
+        a.cut.gain.setValueAtTime(1, T)
+        a.cut.gain.linearRampToValueAtTime(0.25, T + 0.015)
+        a.cut.gain.linearRampToValueAtTime(1, T + 0.075)
+      } else {
+        s.rpm = Math.min(1, s.rpm + 0.14)
+        s.popUntil = Math.max(s.popUntil, T + 0.35)
+      }
+      env(a.clack, T, (up ? 0.09 : 0.06) * CAM_GAIN[cam], 0.004, 0.035)
+    }
+    s.gear = gear
     s.rpm += ((caught ? rpmTarget : 0.12) - s.rpm) * Math.min(1, dt * 14)
+    // lifting off at high revs: the exhaust crackles for a moment
+    if (caught && s.load > 0.6 && tele.throttle === 0 && s.rpm > 0.5 && tele.kmh > 30)
+      s.popUntil = T + 0.5 + Math.random() * 0.4
+    if (T < s.popUntil && T >= s.nextPop) {
+      a.pop.bp.frequency.setValueAtTime(500 + Math.random() * 1300, T)
+      env(a.pop, T, (0.12 + Math.random() * 0.22) * CAM_GAIN[cam], 0.002, 0.02 + Math.random() * 0.03)
+      s.nextPop = T + 0.03 + Math.random() * 0.11
+    }
     s.load += (Math.max(tele.throttle, blip ? 1 : 0) - s.load) * Math.min(1, dt * 8)
     const f = ((4000 + s.rpm * 8000) / 60) * 3 // V6 firing frequency (fallback synth)
     set(a.fire.frequency, f, 0.02)
@@ -280,13 +358,14 @@ export default function Sound({ cam }: { cam: CamMode }) {
       set(a.lo.gain, Math.cos((w * Math.PI) / 2), 0.03)
       set(a.hi.gain, Math.sin((w * Math.PI) / 2), 0.03)
       set(a.synth.gain, 0, 0.1)
-      // open throttle is bright and loud; lifting muffles it
-      set(a.tone.frequency, 700 + s.load * 7000 + s.rpm * 1500, 0.04)
+      // open throttle is bright and loud; lifting muffles it, and so does the helmet onboard
+      set(a.tone.frequency, (700 + s.load * 7000 + s.rpm * 1500) * (cam === 'onboard' ? 0.55 : 1), 0.04)
       set(a.engine.gain, (0.35 + 0.65 * s.load) * 0.42 * camG * (1 + 0.35 * tun) * on, 0.04)
     } else {
       set(a.tone.frequency, 500 + s.load * 3200 + s.rpm * 1400, 0.04)
       set(a.engine.gain, (0.12 + 0.3 * s.load + 0.06 * s.rpm) * camG * (1 + 0.35 * tun) * on, 0.04)
     }
+    set(a.body.gain, cam === 'onboard' ? 7 : 0, 0.2)
     set(a.whine.frequency, 1800 + s.rpm * 3400, 0.05)
     set(a.whineG.gain, 0.012 * s.load * s.rpm * camG, 0.1)
     set(a.send.gain, tun * 0.7, 0.15)
@@ -294,6 +373,14 @@ export default function Sound({ cam }: { cam: CamMode }) {
     set(a.road.gain, 0.07 * sp * camG, 0.1)
     set(a.wind.gain, 0.05 * sp * sp * (cam === 'onboard' ? 1.4 : 0.8) * (1 - 0.6 * tun), 0.1)
     set(a.kerbDepth.gain, 0.35 * tele.kerb * camG, 0.03)
+    // tyres: a squeal that rises as the car leans on them, wandering in pitch so it never sounds like a tone
+    const sq = Math.max(0, (tele.slip - 0.6) / 0.4) * Math.min(1, tele.kmh / 40)
+    set(a.squeal.gain, 0.09 * sq * sq * camG, 0.06)
+    set(a.sqA.frequency, 1150 + 260 * Math.sin(s.t * 3.1) + 300 * tele.slip, 0.08)
+    set(a.sqB.frequency, 1800 + 330 * Math.sin(s.t * 2.3 + 1), 0.08)
+    // the Armco: a thud on impact, a grind while the car rubs along it
+    if (tele.hit > 0) env(a.thud, T, 0.9 * tele.hit * camG, 0.003, 0.18)
+    set(a.scrape.gain, 0.11 * tele.scrape * camG, 0.04)
 
     // crowd: a murmur everywhere, swelling past the stands as the car goes by, a roar at the flag
     const lv = crowdState.level

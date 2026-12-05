@@ -16,14 +16,37 @@ export function formatTime(s: number) {
 
 export function Progress() {
   const visited = useGame((s) => s.visited)
+  const active = useGame((s) => s.activeStop)
+  const reopen = useGame((s) => s.reopen)
   return (
     <ol className="gp-progress">
-      {STOPS.map((s) => (
-        <li key={s.id} className={visited.includes(s.id) ? 'done' : ''} style={{ ['--accent' as string]: s.accent }}>
-          <b>{s.corner}</b>
-          <span>{s.title}</span>
-        </li>
-      ))}
+      {STOPS.map((s) => {
+        const done = visited.includes(s.id)
+        return (
+          <li key={s.id} className={done ? 'done' : ''} style={{ ['--accent' as string]: s.accent }}>
+            {done ? (
+              // a stop you've passed can be reopened here, so its card (and the pit's demo links) stays reachable
+              <button
+                type="button"
+                aria-pressed={active === s.id}
+                aria-label={`${active === s.id ? 'Close' : 'Reopen'} ${s.title}`}
+                onClick={(e) => {
+                  reopen(s.id)
+                  e.currentTarget.blur() // Space and the arrow keys go back to driving
+                }}
+              >
+                <b>{s.corner}</b>
+                <span>{s.title}</span>
+              </button>
+            ) : (
+              <>
+                <b>{s.corner}</b>
+                <span>{s.title}</span>
+              </>
+            )}
+          </li>
+        )
+      })}
     </ol>
   )
 }
@@ -31,15 +54,17 @@ export function Progress() {
 export function StopCard() {
   const id = useGame((s) => s.activeStop)
   const close = useGame((s) => s.closeStop)
+  const pinned = useGame((s) => s.pinned)
   const stop = STOPS.find((s) => s.id === id)
-  // every card closes itself after 3.5 s so it never sits over the car for long; hovering pauses it
+  // a card met on track closes itself after 3.5 s so it never sits over the car for long; hovering pauses
+  // it, and a card reopened from the progress list stays until it is closed
   const [hold, setHold] = useState(false)
   useEffect(() => setHold(false), [id])
   useEffect(() => {
-    if (!stop || hold) return
+    if (!stop || hold || pinned) return
     const t = window.setTimeout(close, 3500)
     return () => window.clearTimeout(t)
-  }, [stop, close, hold])
+  }, [stop, close, hold, pinned])
   if (!stop) return null
   return (
     <aside
@@ -252,6 +277,9 @@ export function Intro() {
   )
 }
 
+// every agent with a live demo, offered again on the podium
+const DEMOS = STOPS.flatMap((s) => s.agents ?? []).filter((a): a is typeof a & { link: string } => !!a.link)
+
 export function Podium() {
   const lapTime = useGame((s) => s.lapTime)
   const again = useGame((s) => s.raceAgain)
@@ -274,6 +302,16 @@ export function Podium() {
             <b>4</b>AI agents shipped at Mesa
           </li>
         </ul>
+        {DEMOS.length > 0 && (
+          <div className="gp-podium-demos">
+            <span>Try the agents</span>
+            {DEMOS.map((a) => (
+              <a key={a.name} href={a.link} target="_blank" rel="noopener noreferrer">
+                {a.name} ↗
+              </a>
+            ))}
+          </div>
+        )}
         <div className="gp-actions">
           <a className="gp-btn primary" href={RESUME_HREF}>
             Full résumé

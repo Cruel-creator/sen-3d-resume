@@ -38,12 +38,27 @@ function useRoute() {
   return route
 }
 
+/** Same look as the boot screen in index.html, so nothing flashes while a page's chunk downloads. */
+function Boot() {
+  return (
+    <div className="cg-boot" role="status">
+      <div className="cg-boot-in">
+        <div className="cg-boot-eyebrow">Chirag Golechha</div>
+        <p className="cg-boot-line">Loading…</p>
+        <div className="cg-boot-bar sweep">
+          <i />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function Root() {
   const route = useRoute()
   useEffect(() => {
     if (route === 'resume') document.title = 'Chirag Golechha — Operator & AI Builder'
   }, [route])
-  return <Suspense fallback={null}>{route === 'resume' ? <App /> : <Monaco />}</Suspense>
+  return <Suspense fallback={<Boot />}>{route === 'resume' ? <App /> : <Monaco />}</Suspense>
 }
 
 createRoot(document.getElementById('root')!).render(<Root />)
