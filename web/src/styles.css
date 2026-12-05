@@ -1055,6 +1055,48 @@ canvas {
   transform: translateX(10px);
 }
 
+/* name + logo, with the one-liner under it */
+.wk-line-main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.wk-line-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.wk-line-logo {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+.wk-line-desc {
+  font-size: clamp(11.5px, 1.05vw, 13px);
+  line-height: 1.45;
+  color: rgba(244, 241, 234, 0.55);
+  max-width: 44ch;
+  text-wrap: pretty;
+}
+@media (max-height: 640px) and (min-width: 641px) {
+  .wk-line-desc {
+    display: none;
+  }
+}
+.wk-detail-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.wk-detail-logo {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+
 /* 右侧数据：播放量(暖色) + 标签(弱化)，以 · 连排 */
 .wk-line-meta {
   flex: none;

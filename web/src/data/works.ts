@@ -19,6 +19,10 @@ export interface WorkListItem {
   tags?: string[]
   link?: string
   slug?: string
+  /** One line on what it does, shown under the name and in the detail view. */
+  desc?: string
+  /** Logo path under public/ (only for builds that are live). */
+  logo?: string
 }
 
 export interface WorkGroup {
@@ -72,28 +76,73 @@ const WORKS_EN: WorksLang = {
         {
           name: 'Sprinto Outbound Autopilot',
           meta: 'Outbound agent',
+          desc: 'Takes a list of company domains and returns qualified leads with personalised outreach.',
           tags: ['Gemini', 'Hunter.io', 'Resend', 'Python'],
           link: 'https://sprinto-outbound-autopilot.vercel.app',
+          logo: `${import.meta.env.BASE_URL}logos/sprinto-outbound.svg`,
         },
         {
           name: 'Pipeline Intel',
-          meta: 'VC-signal pipeline',
-          tags: ['Next.js', 'Supabase', 'Firecrawl'],
+          meta: 'Mid-term build',
+          desc: 'Tells a Seed-stage founder which VCs to contact this week, and why.',
+          tags: ['VC signals', 'Next.js', 'Supabase', 'Firecrawl'],
           link: 'https://vikram-b2b-saas-logistics.vercel.app',
+          logo: `${import.meta.env.BASE_URL}logos/pipeline-intel.svg`,
         },
         {
           name: 'Basil & Brass · Headcount',
           meta: 'RSVP agent',
+          desc: 'Sends event invites, chases replies and keeps the guest list within capacity.',
           tags: ['Next.js', 'Email agent'],
           link: 'https://basil-brass-rsvp-ecru.vercel.app',
+          logo: `${import.meta.env.BASE_URL}logos/basil-brass.svg`,
         },
-        { name: 'Aangan · Voice AI Agent', meta: 'Voice agent', tags: ['Voice AI'] },
+        {
+          name: 'Aangan · Voice AI Agent',
+          meta: 'Voice agent',
+          desc: 'An AI receptionist for an interior studio: talks in English or Hindi, checks fit and books a consultation.',
+          tags: ['Voice AI'],
+          link: 'https://aangan-voice-agent-zeta.vercel.app',
+          logo: `${import.meta.env.BASE_URL}logos/aangan.svg`,
+        },
       ],
       footer: 'LLMs · Agents · Automation',
     },
     {
-      id: 'ops',
+      id: 'products',
       no: '02',
+      title: 'Products',
+      tagline: 'Shipped and live',
+      items: [
+        {
+          name: 'Metro Kinaaraa',
+          meta: 'Interactive preview',
+          desc: 'An interactive preview of the Metro Kinaaraa building: drag to turn it and explore every side.',
+          tags: ['Real estate', 'Interactive'],
+          link: 'https://metro-kinaaraa-preview.vercel.app',
+          logo: `${import.meta.env.BASE_URL}logos/metro-kinaaraa.svg`,
+        },
+        {
+          name: 'Cashout',
+          meta: 'Poker settle-up',
+          desc: 'Tracks poker buy-ins and cash-outs, then settles the table in the fewest payments.',
+          tags: ['Web app'],
+          link: 'https://chip-ledger-one.vercel.app',
+          logo: `${import.meta.env.BASE_URL}logos/cashout.svg`,
+        },
+        {
+          name: 'All In Capital · Triage',
+          meta: 'Deal-flow triage',
+          desc: 'Sorts inbound founder applications for a fund so partners read the best ones first.',
+          tags: ['Next.js', 'AI triage'],
+          link: 'https://all-in-capital-triage-orcin.vercel.app',
+          logo: `${import.meta.env.BASE_URL}logos/all-in-capital.svg`,
+        },
+      ],
+    },
+    {
+      id: 'ops',
+      no: '03',
       title: 'Operations',
       tagline: '₹7L → ₹26L monthly revenue',
       items: [
@@ -106,7 +155,7 @@ const WORKS_EN: WorksLang = {
     },
     {
       id: 'finance',
-      no: '03',
+      no: '04',
       title: 'Finance',
       tagline: 'ACCA · Financial modeling',
       items: [
@@ -117,7 +166,7 @@ const WORKS_EN: WorksLang = {
     },
     {
       id: 'research',
-      no: '04',
+      no: '05',
       title: 'Research & Off the Clock',
       tagline: 'Two published papers · Basketball · Guitar · F1',
       items: [

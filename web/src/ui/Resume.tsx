@@ -68,7 +68,7 @@ const RESUME_EN: { title: string; entries: ResumeEntry[] } = {
       role: 'PGP Cohort IV · Batch 2027',
       points: [
         'Learning to build with AI by shipping real agents, not slides',
-        'Outbound autopilot, VC-signal pipeline, RSVP agent and a voice agent (see Works)',
+        'Outbound autopilot, VC-signal pipeline, RSVP agent, bilingual voice receptionist and a deal-flow triage tool (see Works)',
       ],
     },
   ],

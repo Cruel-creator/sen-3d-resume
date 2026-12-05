@@ -1,7 +1,7 @@
 // Career overlays for Chirag GP: intro, stop cards, toast, team radio, touch pedals and the podium.
 // They read the zustand game store; the Monaco circuit (src/monaco) drives it.
 import { useEffect, useState, type PointerEvent } from 'react'
-import { PALETTE, RADIO, STOPS } from './data'
+import { PALETTE, PRODUCTS, RADIO, STOPS } from './data'
 import { setInput } from './input'
 import { useGame } from './store'
 import './game.css'
@@ -90,6 +90,7 @@ export function StopCard() {
         <div className="gp-agents">
           {stop.agents.map((a) => (
             <div key={a.name} className="gp-agent">
+              {a.logo && <img className="gp-agent-logo" src={a.logo} alt="" width={28} height={28} />}
               <div>
                 <b>{a.name}</b>
                 <span>{a.what}</span>
@@ -278,7 +279,8 @@ export function Intro() {
 }
 
 // every agent with a live demo, offered again on the podium
-const DEMOS = STOPS.flatMap((s) => s.agents ?? []).filter((a): a is typeof a & { link: string } => !!a.link)
+const AGENTS = STOPS.flatMap((s) => s.agents ?? [])
+const DEMOS = [...AGENTS, ...PRODUCTS].filter((a): a is typeof a & { link: string } => !!a.link)
 
 export function Podium() {
   const lapTime = useGame((s) => s.lapTime)
@@ -299,14 +301,15 @@ export function Podium() {
             <b>₹7L → ₹26L</b>monthly revenue at ApClub
           </li>
           <li>
-            <b>4</b>AI agents shipped at Mesa
+            <b>{AGENTS.length}</b>AI agents shipped at Mesa
           </li>
         </ul>
         {DEMOS.length > 0 && (
           <div className="gp-podium-demos">
-            <span>Try the agents</span>
+            <span>Try them live</span>
             {DEMOS.map((a) => (
               <a key={a.name} href={a.link} target="_blank" rel="noopener noreferrer">
+                {a.logo && <img src={a.logo} alt="" width={16} height={16} />}
                 {a.name} ↗
               </a>
             ))}

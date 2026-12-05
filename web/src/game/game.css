@@ -171,6 +171,11 @@
   flex-wrap: wrap;
   gap: 12px;
 }
+.gp-podium {
+  /* seven demo chips can outgrow a short phone: let the podium scroll instead of cutting off its buttons */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .gp-podium-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -207,6 +212,9 @@
   color: rgba(244, 241, 234, 0.6);
 }
 .gp-podium-demos a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid rgba(244, 241, 234, 0.22);
@@ -215,6 +223,9 @@
   transition:
     border-color 0.2s ease,
     background-color 0.2s ease;
+}
+.gp-podium-demos img {
+  border-radius: 4px;
 }
 .gp-podium-demos a:hover {
   border-color: var(--mint);
@@ -436,6 +447,16 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: rgba(244, 241, 234, 0.07);
+}
+.gp-agent > div {
+  flex: 1;
+  min-width: 0;
+}
+.gp-agent-logo {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
 }
 .gp-agent b {
   display: block;

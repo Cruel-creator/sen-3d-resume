@@ -14,7 +14,13 @@ function WorkLine({ item, onOpen }: { item: WorkListItem; onOpen: (item: WorkLis
   return (
     <li className="wk-line">
       <button className="wk-line-btn" onClick={() => onOpen(item)}>
-        <span className="wk-line-name">{item.name}</span>
+        <span className="wk-line-main">
+          <span className="wk-line-name">
+            {item.logo && <img className="wk-line-logo" src={item.logo} alt="" width={20} height={20} loading="lazy" />}
+            {item.name}
+          </span>
+          {item.desc && <span className="wk-line-desc">{item.desc}</span>}
+        </span>
         {hasMeta && (
           <span className="wk-line-meta">
             {item.meta && <span className="wk-line-num">{item.meta}</span>}
@@ -50,15 +56,18 @@ function SectionCard({
         <h3 className="wk-card-title">{section.title}</h3>
         <span className="wk-card-tagline">{section.tagline}</span>
       </div>
-      <div className="wk-card-cover">
-        {cover && !coverError ? (
-          <img src={cover} alt="" onError={() => setCoverError(true)} />
-        ) : (
-          <div className="wk-card-cover-ph" aria-hidden="true">
-            <span className="wk-card-cover-no">{section.no}</span>
-          </div>
-        )}
-      </div>
+      {/* cards whose rows carry one-liners skip the number placeholder, so the list fits one screen */}
+      {(cover && !coverError) || !section.items?.some((i) => i.desc) ? (
+        <div className="wk-card-cover">
+          {cover && !coverError ? (
+            <img src={cover} alt="" onError={() => setCoverError(true)} />
+          ) : (
+            <div className="wk-card-cover-ph" aria-hidden="true">
+              <span className="wk-card-cover-no">{section.no}</span>
+            </div>
+          )}
+        </div>
+      ) : null}
       <SectionWorks section={section} data={data} onOpen={onOpen} />
     </div>
   )
@@ -127,8 +136,9 @@ function WorkDetail({
   const title = (doc && doc.title) || item.name
   const banner = doc && doc.banner
   // 有 md 详情时展示完整信息；无 md 时详情页只保留标题 + 统一占位文案
-  const link = doc ? doc.link || item.link : null
-  const tags = doc ? doc.tags || item.tags : null
+  // a live build keeps its link and tags even before its case study is written
+  const link = (doc && doc.link) || item.link || null
+  const tags = (doc && doc.tags) || item.tags || null
   // 副标题不含年份；标签单独做 badge 展示
   const sub = doc ? [item.meta, doc.role].filter(Boolean).join('  ·  ') : ''
 
@@ -165,7 +175,10 @@ function WorkDetail({
 
         <article className="wk-detail-article">
           <header className="wk-detail-head">
-            <h3 className="wk-detail-title">{title}</h3>
+            <h3 className="wk-detail-title">
+              {item.logo && <img className="wk-detail-logo" src={item.logo} alt="" width={36} height={36} />}
+              {title}
+            </h3>
             {sub && <div className="wk-detail-sub">{sub}</div>}
             {tags && tags.length > 0 && (
               <div className="wk-detail-tags">
@@ -187,13 +200,17 @@ function WorkDetail({
           ) : (
             // 无 md：演示详情页支持的组件 —— 介绍文本 + 图片/视频占位 + 跳转按钮
             <>
-              <p className="wk-detail-desc">{data.detailPlaceholder}</p>
-              <div className="wk-detail-ph-img" aria-hidden="true">
-                <span className="wk-detail-ph-img-label">{data.phImageLabel}</span>
-              </div>
-              <span className="wk-detail-link is-ph" role="button" aria-disabled="true">
-                {data.phButtonLabel} <span aria-hidden="true">↗</span>
-              </span>
+              <p className="wk-detail-desc">{item.desc || data.detailPlaceholder}</p>
+              {!link && (
+                <>
+                  <div className="wk-detail-ph-img" aria-hidden="true">
+                    <span className="wk-detail-ph-img-label">{data.phImageLabel}</span>
+                  </div>
+                  <span className="wk-detail-link is-ph" role="button" aria-disabled="true">
+                    {data.phButtonLabel} <span aria-hidden="true">↗</span>
+                  </span>
+                </>
+              )}
             </>
           )}
 

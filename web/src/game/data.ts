@@ -6,6 +6,7 @@ export interface Agent {
   door: string
   what: string
   link?: string
+  logo?: string
 }
 
 export interface Stop {
@@ -82,21 +83,55 @@ export const STOPS: Stop[] = [
         door: 'SPRINTO',
         what: 'Domains in, qualified and personalised outreach out',
         link: 'https://sprinto-outbound-autopilot.vercel.app',
+        logo: `${import.meta.env.BASE_URL}logos/sprinto-outbound.svg`,
       },
       {
         name: 'Pipeline Intel',
         door: 'PIPELINE',
-        what: 'Tells a Seed-stage founder which VCs to contact this week, and why',
+        what: 'My mid-term build: tells a Seed-stage founder which VCs to contact this week, and why',
         link: 'https://vikram-b2b-saas-logistics.vercel.app',
+        logo: `${import.meta.env.BASE_URL}logos/pipeline-intel.svg`,
       },
       {
         name: 'Basil & Brass · Headcount',
         door: 'RSVP',
         what: 'RSVP agent: invites, chases, reads replies, enforces capacity',
         link: 'https://basil-brass-rsvp-ecru.vercel.app',
+        logo: `${import.meta.env.BASE_URL}logos/basil-brass.svg`,
       },
-      { name: 'Aangan · Voice AI Agent', door: 'VOICE', what: 'Voice agent build' },
+      {
+        name: 'Aangan · Voice AI Agent',
+        door: 'VOICE',
+        what: 'AI receptionist that talks in English or Hindi, checks fit and books a consultation',
+        link: 'https://aangan-voice-agent-zeta.vercel.app',
+        logo: `${import.meta.env.BASE_URL}logos/aangan.svg`,
+      },
+      {
+        name: 'All In Capital · Triage',
+        door: 'TRIAGE',
+        what: 'Sorts inbound founder applications so the partners read the best ones first',
+        link: 'https://all-in-capital-triage-orcin.vercel.app',
+        logo: `${import.meta.env.BASE_URL}logos/all-in-capital.svg`,
+      },
     ],
+  },
+]
+
+// Live products outside the pit garage, offered with the agents on the podium.
+export const PRODUCTS: Agent[] = [
+  {
+    name: 'Metro Kinaaraa',
+    door: 'METRO',
+    what: 'Interactive preview of the Metro Kinaaraa building',
+    link: 'https://metro-kinaaraa-preview.vercel.app',
+    logo: `${import.meta.env.BASE_URL}logos/metro-kinaaraa.svg`,
+  },
+  {
+    name: 'Cashout',
+    door: 'CASHOUT',
+    what: 'Settles a poker table in the fewest payments',
+    link: 'https://chip-ledger-one.vercel.app',
+    logo: `${import.meta.env.BASE_URL}logos/cashout.svg`,
   },
 ]
 
@@ -117,7 +152,7 @@ export const RADIO: RadioQA[] = [
   },
   {
     q: 'What have you built with AI?',
-    a: 'At Mesa I ship agents: an outbound autopilot for Sprinto, Pipeline Intel for a Seed-stage logistics founder, an RSVP agent for events, and a voice agent. Drive into the pit garage to open the live demos.',
+    a: 'At Mesa I ship agents: an outbound autopilot for Sprinto, Pipeline Intel (my mid-term build) for a Seed-stage logistics founder, an RSVP agent for events, a bilingual voice receptionist and a deal-flow triage tool for a fund. Drive into the pit garage to open the live demos.',
   },
   {
     q: 'Why AI?',
