@@ -1,9 +1,9 @@
 // Camera "film" for the Monaco page: eye-adapting exposure (tunnel glare), bloom, filmic tone mapping,
 // a warm Riviera grade and a vignette. Ambient occlusion only on the high tier.
-import { useMemo } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
 import { Bloom, EffectComposer, N8AO, ToneMapping, Vignette } from '@react-three/postprocessing'
-import { BlendFunction, Effect, ToneMappingMode } from 'postprocessing'
+import { BlendFunction, Effect, ToneMappingMode, type EffectComposer as ComposerImpl } from 'postprocessing'
 import * as THREE from 'three'
 import type { Tier } from './quality'
 
@@ -48,8 +48,15 @@ export default function Post({ tier }: { tier: Tier }) {
     ;(exposure.uniforms.get('exposure') as THREE.Uniform).value = look.exposure
   })
   const high = tier === 'high'
+  // the composer only resizes on window size; follow the governor's resolution changes too, or its passes
+  // keep running at the old (larger) size and lowering the resolution saves nothing
+  const composer = useRef<ComposerImpl>(null)
+  const dpr = useThree((st) => st.viewport.dpr)
+  const size = useThree((st) => st.size)
+  useEffect(() => composer.current?.setSize(size.width, size.height), [dpr, size])
+  // MSAA on the composer target is the costliest per-pixel step; weak GPUs skip it and lean on the resolution governor
   return (
-    <EffectComposer multisampling={high ? 4 : 2} enableNormalPass={false}>
+    <EffectComposer ref={composer} multisampling={high ? 4 : 0} enableNormalPass={false}>
       {high ? <N8AO aoRadius={1.6} distanceFalloff={1} intensity={1.6} halfRes quality="performance" /> : <></>}
       <primitive object={exposure} />
       <Bloom mipmapBlur luminanceThreshold={0.82} luminanceSmoothing={0.25} intensity={high ? 0.55 : 0.4} />

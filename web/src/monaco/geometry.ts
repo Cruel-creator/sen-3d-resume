@@ -99,6 +99,7 @@ export function buildingGeometries(m: Monaco) {
   const wallPos: number[] = []
   const wallUv: number[] = []
   const wallCol: number[] = []
+  const wallVar: number[] = [] // façade style per building (index into the 2x2 atlas)
   // 1970s-2000s towers get their own glass-and-balcony facade
   const modPos: number[] = []
   const modUv: number[] = []
@@ -133,6 +134,8 @@ export function buildingGeometries(m: Monaco) {
     if (modern) tmpC.set(['#f2efe8', '#e9e4d8', '#dcd8d0', '#efe6d2'][b.k % 4])
     const { r, g, b: bl } = tmpC
     const P = modern ? modPos : wallPos, U = modern ? modUv : wallUv, C = modern ? modCol : wallCol
+    // Belle Époque blocks get the stone or Italianate styles; the rest mix all four
+    const style = belle ? (b.k % 3 === 0 ? 3 : 1) : [0, 2, 3, 0, 1, 2, 0][b.k % 7]
     let u = 0
     for (let i = 0; i < poly.length; i++) {
       const a = poly[i]
@@ -146,6 +149,7 @@ export function buildingGeometries(m: Monaco) {
       P.push(a[0], y0, a[1], c[0], y0, c[1], c[0], y1, c[1], a[0], y0, a[1], c[0], y1, c[1], a[0], y1, a[1])
       U.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1)
       for (let k = 0; k < 6; k++) C.push(r, g, bl)
+      if (!modern) for (let k = 0; k < 6; k++) wallVar.push(style)
       u += L
     }
     // flat roof
@@ -193,6 +197,7 @@ export function buildingGeometries(m: Monaco) {
   walls.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3))
   walls.setAttribute('uv', new THREE.Float32BufferAttribute(wallUv, 2))
   walls.setAttribute('color', new THREE.Float32BufferAttribute(wallCol, 3))
+  walls.setAttribute('aVar', new THREE.Float32BufferAttribute(wallVar, 1))
   walls.computeVertexNormals()
   const modernWalls = new THREE.BufferGeometry()
   modernWalls.setAttribute('position', new THREE.Float32BufferAttribute(modPos, 3))

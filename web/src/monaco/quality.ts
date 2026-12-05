@@ -9,6 +9,8 @@ export interface Quality {
   tier: Tier
   /** Device-pixel-ratio range for the canvas. */
   dpr: [number, number]
+  /** The governor may drop resolution this far when frames run slow (below 1 renders under native size). */
+  minDpr: number
   shadowMap: number
   /** Buildings, stands, rails and palms cast real-time shadows (the car always does). */
   cityShadows: boolean
@@ -46,8 +48,8 @@ export function quality(): Quality {
   const tier = pick()
   cached =
     tier === 'high'
-      ? { tier, dpr: [1, 1.75], shadowMap: 2048, cityShadows: true, fancySea: true }
-      : { tier, dpr: [1, 1.25], shadowMap: 1024, cityShadows: false, fancySea: false }
+      ? { tier, dpr: [1, 1.75], minDpr: 0.85, shadowMap: 2048, cityShadows: true, fancySea: true }
+      : { tier, dpr: [1, 1.25], minDpr: 0.6, shadowMap: 1024, cityShadows: false, fancySea: false }
   if (import.meta.env.DEV) console.info(`[monaco] quality: ${tier} (${gpuName()})`)
   return cached
 }

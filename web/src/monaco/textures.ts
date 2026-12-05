@@ -17,94 +17,242 @@ function rand(seed: number) {
 }
 
 /**
- * Riviera façade: 4 bays x 4 floors per tile. White wall (tinted per building by vertex colour),
- * tall windows with louvred shutters, wrought-iron balconies, cornice lines.
+ * Façade atlas: four street styles in a 2x2 atlas, each tile 4 bays x 4 floors with the ground floor at
+ * the bottom (shops, cafés, arcades). Walls are white plaster so each building's vertex colour tints
+ * them. A matching roughness atlas makes the glass glossy (it reflects the sky) and the plaster matte.
+ * Styles: 0 Riviera shutters, 1 Belle Époque stone, 2 post-war blinds and slab balconies, 3 pastel
+ * Italianate with pilasters. World.tsx samples it with `facadeUv` (upper floors cycle the top three rows).
  */
-export function facadeTexture() {
-  const [c, g] = canvas(512, 512)
+export function facadeAtlas() {
+  const S = 512
+  const [c, g] = canvas(S * 2, S * 2)
+  const [gc, k] = canvas(S * 2, S * 2)
   const r = rand(11)
-  g.fillStyle = '#ffffff'
-  g.fillRect(0, 0, 512, 512)
-  // subtle plaster noise
-  for (let k = 0; k < 9000; k++) {
-    const v = 225 + Math.floor(r() * 30)
-    g.fillStyle = `rgb(${v},${v},${v})`
-    g.fillRect(r() * 512, r() * 512, 2, 2)
+  const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]
+  const ro = (v: number) => {
+    const n = Math.round(v * 255)
+    return `rgb(${n},${n},${n})`
   }
-  const bay = 128
-  const floor = 128
-  for (let fy = 0; fy < 4; fy++) {
-    // cornice / string course
-    g.fillStyle = 'rgba(120,110,95,0.35)'
-    g.fillRect(0, fy * floor + 2, 512, 5)
-    for (let bx = 0; bx < 4; bx++) {
-      const x = bx * bay + 34
-      const y = fy * floor + 24
-      const w = 60
-      const h = 86
-      const open = r() > 0.45
-      // glass
-      const grd = g.createLinearGradient(0, y, 0, y + h)
-      grd.addColorStop(0, '#3a4e5c')
-      grd.addColorStop(1, '#1c2830')
-      g.fillStyle = grd
-      g.fillRect(x, y, w, h)
-      g.fillStyle = 'rgba(255,255,255,0.12)'
-      g.fillRect(x + 4, y + 4, w * 0.35, h - 8)
-      // frame
-      g.strokeStyle = '#efeae0'
-      g.lineWidth = 4
-      g.strokeRect(x, y, w, h)
-      g.beginPath()
-      g.moveTo(x + w / 2, y)
-      g.lineTo(x + w / 2, y + h)
-      g.stroke()
-      // louvred shutters (classic Riviera green or grey)
-      const shutter = r() > 0.35 ? '#5d7a5a' : '#8b9098'
-      const sw = open ? 22 : w / 2
-      const drawShutter = (sx: number) => {
-        g.fillStyle = shutter
-        g.fillRect(sx, y, sw, h)
-        g.strokeStyle = 'rgba(0,0,0,0.25)'
-        g.lineWidth = 1
-        for (let ly = y + 4; ly < y + h; ly += 5) {
-          g.beginPath()
-          g.moveTo(sx + 2, ly)
-          g.lineTo(sx + sw - 2, ly)
-          g.stroke()
-        }
-      }
-      if (open) {
-        drawShutter(x - sw - 2)
-        drawShutter(x + w + 2)
-      } else if (r() > 0.5) {
-        drawShutter(x)
-        drawShutter(x + w / 2)
-      }
-      // balcony
-      if (fy < 3 && r() > 0.3) {
-        g.fillStyle = 'rgba(90,85,78,0.55)'
-        g.fillRect(x - 8, y + h - 2, w + 16, 6)
-        g.strokeStyle = '#2b2b2b'
-        g.lineWidth = 2
-        g.beginPath()
-        g.moveTo(x - 8, y + h - 24)
-        g.lineTo(x + w + 8, y + h - 24)
-        g.stroke()
-        for (let bx2 = x - 6; bx2 <= x + w + 6; bx2 += 6) {
-          g.beginPath()
-          g.moveTo(bx2, y + h - 24)
-          g.lineTo(bx2, y + h - 2)
-          g.stroke()
-        }
-      }
+  /** colour + roughness rectangle */
+  const box = (x: number, y: number, w: number, h: number, col: string | CanvasGradient, rough: number) => {
+    g.fillStyle = col
+    g.fillRect(x, y, w, h)
+    k.fillStyle = ro(rough)
+    k.fillRect(x, y, w, h)
+  }
+  /** colour-only shadow (depth cue) */
+  const shade = (x: number, y: number, w: number, h: number, a: number) => {
+    g.fillStyle = `rgba(48,38,30,${a})`
+    g.fillRect(x, y, w, h)
+  }
+  const line = (x1: number, y1: number, x2: number, y2: number, col: string, rough: number, w = 2) => {
+    for (const [ctx, s] of [[g, col], [k, ro(rough)]] as const) {
+      ctx.strokeStyle = s
+      ctx.lineWidth = w
+      ctx.beginPath()
+      ctx.moveTo(x1, y1)
+      ctx.lineTo(x2, y2)
+      ctx.stroke()
     }
   }
-  const t = new THREE.CanvasTexture(c)
-  t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.colorSpace = THREE.SRGBColorSpace
-  t.anisotropy = 8
-  return t
+  const glass = (x: number, y: number, w: number, h: number, arch = false) => {
+    const grd = g.createLinearGradient(0, y, 0, y + h)
+    grd.addColorStop(0, '#3a4b57')
+    grd.addColorStop(1, '#11181d')
+    for (const [ctx, s] of [[g, grd], [k, ro(0.1)]] as const) {
+      ctx.fillStyle = s
+      ctx.beginPath()
+      if (arch) {
+        ctx.moveTo(x, y + h)
+        ctx.lineTo(x, y + w / 2)
+        ctx.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0)
+        ctx.lineTo(x + w, y + h)
+        ctx.closePath()
+      } else ctx.rect(x, y, w, h)
+      ctx.fill()
+    }
+    // what's behind the glass: a curtain or a half-drawn blind
+    const room = r()
+    if (room < 0.35) box(x + (r() < 0.5 ? 0 : w * 0.62), y + h * 0.15, w * 0.38, h * 0.85, 'rgba(226,216,198,0.85)', 0.85)
+    else if (room < 0.5) box(x, y + (arch ? w / 2 : 0), w, h * (0.2 + r() * 0.5), 'rgba(214,206,190,0.9)', 0.8)
+    // soffit shadow inside the reveal
+    shade(x, y + (arch ? w / 2 : 0), w, 7, 0.4)
+  }
+  const frame = (x: number, y: number, w: number, h: number) => {
+    line(x + w / 2, y + 4, x + w / 2, y + h, '#ece7dc', 0.7, 3)
+    line(x, y + h * 0.32, x + w, y + h * 0.32, '#ece7dc', 0.7, 2)
+  }
+  const sill = (x: number, y: number, w: number) => {
+    box(x - 7, y, w + 14, 5, '#f4f0e8', 0.85)
+    shade(x - 7, y + 5, w + 14, 5, 0.22)
+    g.fillStyle = 'rgba(90,80,66,0.06)' // rain streaks under the sill
+    for (let s = 0; s < 4; s++) g.fillRect(x + r() * w, y + 10, 2 + r() * 3, 30 + r() * 60)
+  }
+  const shutters = (x: number, y: number, w: number, h: number, col: string, open: boolean) => {
+    const sw = open ? w * 0.48 : w / 2
+    const at = open ? [x - sw - 3, x + w + 3] : [x, x + w / 2]
+    for (const sx of at) {
+      box(sx, y, sw, h, col, 0.6)
+      g.fillStyle = 'rgba(0,0,0,0.22)'
+      for (let ly = y + 4; ly < y + h - 2; ly += 5) g.fillRect(sx + 2, ly, sw - 4, 1.5)
+      shade(sx + sw - 2, y, 2, h, 0.25)
+    }
+  }
+  const ironRail = (x: number, y: number, w: number, h: number) => {
+    line(x, y, x + w, y, '#24241f', 0.45, 3)
+    for (let bx = x + 3; bx < x + w; bx += 6) line(bx, y, bx, y + h, '#2d2d28', 0.45, 1.5)
+    line(x, y + h * 0.5, x + w, y + h * 0.5, '#2d2d28', 0.45, 1.2)
+  }
+  const AWNINGS = ['#b8322a', '#2f5d3a', '#22324f', '#c08a2e', '#6b2d3d', '#3e6b78']
+
+  for (let v = 0; v < 4; v++) {
+    const ox = (v % 2) * S
+    const oy = Math.floor(v / 2) * S
+    // plaster with grain and soft mottling
+    box(ox, oy, S, S, '#ffffff', 0.92)
+    for (let n = 0; n < 7000; n++) {
+      const t = 226 + Math.floor(r() * 29)
+      g.fillStyle = `rgb(${t},${t},${t - 2})`
+      g.fillRect(ox + r() * S, oy + r() * S, 2, 2)
+    }
+    for (let n = 0; n < 18; n++) {
+      const x = ox + r() * S
+      const y = oy + r() * S
+      const rad = 30 + r() * 70
+      const grd = g.createRadialGradient(x, y, 0, x, y, rad)
+      grd.addColorStop(0, 'rgba(120,105,85,0.07)')
+      grd.addColorStop(1, 'rgba(120,105,85,0)')
+      g.fillStyle = grd
+      g.fillRect(x - rad, y - rad, rad * 2, rad * 2)
+    }
+    const shutterCol = v === 0 ? pick(['#56785a', '#5d7a5a', '#4f6d55']) : v === 1 ? '#8c939b' : v === 3 ? pick(['#6d8794', '#7d97a0']) : '#9a9a92'
+
+    // upper floors: canvas rows 0..2 (row 2 sits right above the ground floor)
+    for (let fl = 0; fl < 3; fl++) {
+      const y = oy + fl * 128
+      // string course / cornice at the floor line, with the shadow it throws
+      if (v === 1) {
+        box(ox, y + 120, S, 8, '#f3eee4', 0.9)
+        shade(ox, y + 128, S, 6, 0.18)
+      } else if (v === 3) {
+        box(ox, y + 122, S, 6, '#f7f3ea', 0.9)
+        shade(ox, y + 128, S, 4, 0.16)
+      } else {
+        shade(ox, y + 124, S, 3, 0.12)
+      }
+      for (let b = 0; b < 4; b++) {
+        const bx = ox + b * 128
+        if (v === 3) {
+          // pilasters between bays
+          box(bx, y, 12, 128, '#f8f5ee', 0.9)
+          shade(bx + 12, y, 4, 128, 0.14)
+        }
+        if (v === 2) {
+          // wide window with a roller blind, slab balcony with a steel rail
+          const x = bx + 18
+          const wy = y + 24
+          const w = 92
+          const h = 74
+          shade(x - 3, wy - 3, w + 6, h + 6, 0.3)
+          glass(x, wy, w, h)
+          box(x, wy, w, h * (0.15 + r() * 0.6), r() < 0.5 ? '#d9d3c4' : '#c7bfae', 0.75)
+          line(x + w / 2, wy, x + w / 2, wy + h, '#e4e0d6', 0.6, 3)
+          box(bx, y + 98, 128, 8, '#f2efe8', 0.85)
+          shade(bx, y + 106, 128, 6, 0.25)
+          line(bx, y + 76, bx + 128, y + 76, '#5c6166', 0.4, 2)
+          for (let px = bx + 4; px < bx + 128; px += 16) line(px, y + 76, px, y + 98, '#5c6166', 0.4, 1.5)
+          continue
+        }
+        const w = v === 1 ? 46 : 50
+        const h = v === 1 ? 88 : 84
+        const x = bx + (128 - w) / 2 + (v === 3 ? 6 : 0)
+        const wy = y + 22
+        shade(x - 4, wy - 4, w + 8, h + 8, 0.28)
+        box(x - 4, wy - 4, w + 8, 4, '#f7f4ec', 0.8)
+        glass(x, wy, w, h, v === 1)
+        frame(x, wy + (v === 1 ? w / 2 : 0), w, h - (v === 1 ? w / 2 : 0))
+        if (v === 3) {
+          // pediment over the window
+          for (const [ctx, s] of [[g, '#f8f5ee'], [k, ro(0.9)]] as const) {
+            ctx.fillStyle = s
+            ctx.beginPath()
+            ctx.moveTo(x - 10, wy - 6)
+            ctx.lineTo(x + w / 2, wy - 20)
+            ctx.lineTo(x + w + 10, wy - 6)
+            ctx.closePath()
+            ctx.fill()
+          }
+          shade(x - 10, wy - 6, w + 20, 4, 0.22)
+        }
+        if (v !== 1 || r() < 0.6) shutters(x, wy, w, h, shutterCol, r() < 0.6)
+        sill(x, wy + h, w)
+        const balcony = v === 0 ? r() < 0.7 : v === 1 ? false : r() < 0.25
+        if (balcony) {
+          box(x - 12, wy + h - 2, w + 24, 6, '#ece8df', 0.85)
+          shade(x - 12, wy + h + 4, w + 24, 6, 0.3)
+          ironRail(x - 10, wy + h - 26, w + 20, 24)
+        }
+      }
+      if (v === 1 && fl === 2) {
+        // piano nobile: one continuous wrought-iron balcony
+        box(ox, y + 104, S, 7, '#efebe2', 0.85)
+        shade(ox, y + 111, S, 7, 0.3)
+        ironRail(ox, y + 80, S, 24)
+      }
+    }
+
+    // ground floor: canvas row 3
+    const y = oy + 384
+    box(ox, y + 114, S, 14, '#cbc3b5', 0.92) // stone plinth
+    shade(ox, y + 112, S, 2, 0.2)
+    if (v === 1) for (let gy = y + 8; gy < y + 112; gy += 16) shade(ox, gy, S, 2, 0.16) // rusticated stone
+    if (v === 0 || v === 3) {
+      // two shops / cafés, each with a striped awning
+      for (let s = 0; s < 2; s++) {
+        const sx = ox + s * 256 + (v === 3 ? 30 : 18)
+        const sw = v === 3 ? 196 : 220
+        const post = v === 3 ? '#2f4a3a' : '#e8e2d6'
+        shade(sx - 4, y + 36, sw + 8, 80, 0.3)
+        glass(sx, y + 40, sw, 74)
+        box(sx + sw * 0.42, y + 46, sw * 0.16, 68, '#20282d', 0.3) // door
+        for (let p = 0; p < 6; p++)
+          box(sx + 8 + r() * (sw - 30), y + 80 + r() * 18, 8 + r() * 14, 6 + r() * 12, pick(['#d9c9a8', '#a8463a', '#e8e2d4', '#5b6c74', '#c9a24a']), 0.7)
+        line(sx, y + 40, sx, y + 114, post, 0.6, 5)
+        line(sx + sw, y + 40, sx + sw, y + 114, post, 0.6, 5)
+        const col = pick(AWNINGS)
+        for (let st = 0; st < sw + 16; st += 16) box(sx - 8 + st, y + 14, 8, 26, col, 0.85)
+        for (let st = 8; st < sw + 16; st += 16) box(sx - 8 + st, y + 14, 8, 26, '#f1ece2', 0.85)
+        g.fillStyle = col
+        for (let st = 0; st < sw + 16; st += 12) {
+          g.beginPath()
+          g.arc(sx - 2 + st, y + 40, 6, 0, Math.PI)
+          g.fill()
+        }
+        shade(sx - 8, y + 40, sw + 16, 10, 0.32) // awning shadow
+      }
+    } else if (v === 1) {
+      // four arched openings with keystones
+      for (let b = 0; b < 4; b++) {
+        const x = ox + b * 128 + 22
+        shade(x - 5, y + 18, 94, 96, 0.3)
+        glass(x, y + 22, 84, 92, true)
+        box(x + 36, y + 14, 12, 14, '#f6f1e6', 0.9)
+      }
+    } else {
+      // continuous shopfront with a fascia band (abstract lettering, no real names)
+      box(ox, y + 16, S, 22, '#2b3236', 0.5)
+      for (let s = 0; s < 3; s++) box(ox + 30 + s * 170 + r() * 30, y + 22, 60 + r() * 50, 10, '#e9e4d6', 0.6)
+      shade(ox, y + 38, S, 6, 0.3)
+      glass(ox + 6, y + 44, S - 12, 70)
+      for (let m = 0; m <= 4; m++) line(ox + 6 + m * 125, y + 44, ox + 6 + m * 125, y + 114, '#9aa1a6', 0.35, 4)
+    }
+  }
+  const map = new THREE.CanvasTexture(c)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.anisotropy = 8
+  const gloss = new THREE.CanvasTexture(gc)
+  gloss.anisotropy = 8
+  return { map, gloss }
 }
 
 /**
@@ -313,9 +461,12 @@ export function waterNormalTexture() {
 /** Modern Monaco tower: 4 bays x 4 floors of glazing behind continuous balcony slabs and glass rails. */
 export function towerTexture() {
   const [c, g] = canvas(512, 512)
+  const [gc, k] = canvas(512, 512) // roughness: glass glossy, slabs matte
   const r = rand(29)
   g.fillStyle = '#ffffff'
   g.fillRect(0, 0, 512, 512)
+  k.fillStyle = 'rgb(220,220,220)'
+  k.fillRect(0, 0, 512, 512)
   for (let fy = 0; fy < 4; fy++) {
     const y = fy * 128
     // recessed glazing band
@@ -324,6 +475,8 @@ export function towerTexture() {
     grd.addColorStop(1, '#2a3a45')
     g.fillStyle = grd
     g.fillRect(0, y + 22, 512, 86)
+    k.fillStyle = 'rgb(22,22,22)'
+    k.fillRect(0, y + 22, 512, 86)
     // mullions and the odd drawn blind
     for (let bx = 0; bx < 16; bx++) {
       const x = bx * 32
@@ -331,7 +484,10 @@ export function towerTexture() {
       g.fillRect(x, y + 22, 3, 86)
       if (r() > 0.7) {
         g.fillStyle = r() > 0.5 ? '#e9e2d0' : '#c9c2b2'
-        g.fillRect(x + 3, y + 22, 29, 30 + r() * 50)
+        const bh = 30 + r() * 50
+        g.fillRect(x + 3, y + 22, 29, bh)
+        k.fillStyle = 'rgb(190,190,190)'
+        k.fillRect(x + 3, y + 22, 29, bh)
       }
     }
     // sky reflection
@@ -344,6 +500,8 @@ export function towerTexture() {
     g.fillRect(0, y + 108, 512, 3)
     g.fillStyle = 'rgba(150,185,195,0.45)'
     g.fillRect(0, y + 84, 512, 24)
+    k.fillStyle = 'rgb(40,40,40)'
+    k.fillRect(0, y + 84, 512, 24)
     g.fillStyle = 'rgba(40,40,40,0.6)'
     g.fillRect(0, y + 84, 512, 2)
   }
@@ -351,26 +509,95 @@ export function towerTexture() {
   t.wrapS = t.wrapT = THREE.RepeatWrapping
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 8
-  return t
+  const gloss = new THREE.CanvasTexture(gc)
+  gloss.wrapS = gloss.wrapT = THREE.RepeatWrapping
+  gloss.anisotropy = 8
+  return { map: t, gloss }
 }
 
 /** Grandstand seating packed with spectators (u along the stand, v up the rake). */
 export function crowdTexture() {
-  const [c, g] = canvas(512, 256)
+  // 16 rows of seats, 73 seats per row: one fan per cell, so the hop shader (patchCrowdSeats) moves whole people
+  const W = 1024, H = 512, ROW = H / 16, CELL = W / 73
+  const [c, g] = canvas(W, H)
   const r = rand(77)
-  g.fillStyle = '#8b9096'
-  g.fillRect(0, 0, 512, 256)
-  const shirts = ['#f4f1ea', '#d7261e', '#1d2a44', '#3ccf9a', '#f2c230', '#a99bf2', '#2f6fb5', '#111318', '#e86a2c']
+  const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]
+  // what a real grandstand wears: mostly whites, navy, black, grey and denim, with a few brighter tops
+  const shirts = ['#eeece6', '#e4e2dc', '#f6f5f1', '#ffffff', '#d9d6cf', '#1f2633', '#252a33', '#14161a', '#1a1d22', '#5c6169', '#8a8f96', '#6f747b', '#3d5573', '#4a6a8f', '#2c3e57', '#b9b2a2', '#9c8f78', '#7c2b2b', '#c8342c', '#2f5a46', '#d9b54a', '#2fb38b']
+  const skins = ['#e9c4a6', '#d7a684', '#b9805e', '#8d5a3e', '#5e3b29', '#f1d3bb']
+  const hairs = ['#1a1410', '#2b1d14', '#4a3222', '#6e5233', '#a68457', '#cfc3b0', '#121212']
+  const caps = ['#f2f2ee', '#1d2433', '#c8342c', '#2fb38b', '#111']
+  g.fillStyle = '#2b3138'
+  g.fillRect(0, 0, W, H)
   for (let row = 0; row < 16; row++) {
-    const y = row * 16
-    g.fillStyle = 'rgba(0,0,0,0.25)'
-    g.fillRect(0, y + 14, 512, 2)
-    for (let x = 2; x < 512; x += 6 + r() * 2) {
-      if (r() < 0.12) continue
-      g.fillStyle = shirts[Math.floor(r() * shirts.length)]
-      g.fillRect(x, y + 6, 5, 8)
-      g.fillStyle = ['#e8c0a0', '#c98e6b', '#8a5a3c', '#f0d2b8'][Math.floor(r() * 4)]
-      g.fillRect(x + 1, y + 2, 3, 4)
+    const y = row * ROW
+    // concrete riser + seat back
+    g.fillStyle = '#6d7277'
+    g.fillRect(0, y + ROW - 5, W, 5)
+    g.fillStyle = 'rgba(0,0,0,0.35)'
+    g.fillRect(0, y + ROW - 6, W, 1)
+    for (let i = 0; i < 73; i++) {
+      const x = i * CELL
+      // empty seat: a blue-grey plastic back
+      g.fillStyle = '#3f5f86'
+      g.fillRect(x + 2, y + ROW - 13, CELL - 4, 8)
+      g.fillStyle = '#4f72a0'
+      g.fillRect(x + 2, y + ROW - 13, CELL - 4, 2)
+      if (r() < 0.14) continue
+      const cx = x + CELL / 2 + (r() - 0.5) * 1.5
+      const shirt = pick(shirts)
+      const skin = pick(skins)
+      const lean = (r() - 0.5) * 1.6
+      // torso: shoulders narrow to the waist, with a shaded side so it reads as round
+      const top = y + 13
+      g.fillStyle = shirt
+      g.beginPath()
+      g.moveTo(cx - 5.2 + lean, top + 1.5)
+      g.quadraticCurveTo(cx + lean, top - 1.2, cx + 5.2 + lean, top + 1.5)
+      g.lineTo(cx + 4.2, y + ROW - 5)
+      g.lineTo(cx - 4.2, y + ROW - 5)
+      g.closePath()
+      g.fill()
+      g.fillStyle = 'rgba(0,0,0,0.22)'
+      g.fillRect(cx + 1.8 + lean * 0.5, top + 1, 3, ROW - 19)
+      // an arm in the air now and then (flag-wavers, people filming)
+      if (r() < 0.12) {
+        g.strokeStyle = skin
+        g.lineWidth = 1.6
+        g.beginPath()
+        g.moveTo(cx + 4 + lean, top + 2)
+        g.lineTo(cx + 5.5 + lean, y + 2)
+        g.stroke()
+      }
+      // neck, head, hair (or a cap)
+      const hx = cx + lean * 1.2
+      g.fillStyle = skin
+      g.fillRect(hx - 1, top - 2.5, 2, 3)
+      g.beginPath()
+      g.ellipse(hx, top - 5.5, 3, 3.6, 0, 0, Math.PI * 2)
+      g.fill()
+      if (r() < 0.22) {
+        g.fillStyle = pick(caps)
+        g.beginPath()
+        g.ellipse(hx, top - 7.4, 3.3, 2.2, 0, Math.PI, Math.PI * 2)
+        g.fill()
+        g.fillRect(hx - 3.3, top - 7.6, 6.6, 1.4)
+      } else {
+        g.fillStyle = pick(hairs)
+        const long = r() < 0.35
+        g.beginPath()
+        g.ellipse(hx, top - 6.6, 3.2, 2.8, 0, Math.PI * 1.02, Math.PI * 1.98)
+        g.fill()
+        if (long) {
+          g.fillRect(hx - 3.2, top - 7, 1.4, 6)
+          g.fillRect(hx + 1.8, top - 7, 1.4, 6)
+        }
+      }
+      // sunglasses on some
+      if (r() < 0.25) {
+        g.fillStyle = 'rgba(10,10,12,0.85)'
+        g.fillRect(hx - 2.4, top - 6, 4.8, 1.2)
+      }
     }
   }
   const t = new THREE.CanvasTexture(c)
@@ -378,4 +605,81 @@ export function crowdTexture() {
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 8
   return t
+}
+
+// ---- photo-scanned surfaces (CC0, Poly Haven; files in public/monaco/tex) ----
+const photoCache = new Map<string, THREE.Texture>()
+/** Loads a tiling photo texture once; colour maps are sRGB, data maps (normal, roughness) stay linear. */
+export function photoTexture(file: string, repeat: [number, number], color = false) {
+  const key = `${file}|${repeat}`
+  let t = photoCache.get(key)
+  if (!t) {
+    t = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}monaco/tex/${file}`)
+    t.wrapS = t.wrapT = THREE.RepeatWrapping
+    t.repeat.set(repeat[0], repeat[1])
+    t.anisotropy = 8
+    if (color) t.colorSpace = THREE.SRGBColorSpace
+    photoCache.set(key, t)
+  }
+  return t
+}
+
+/**
+ * Multiplies a material's colour by a photo detail map on its own tiling, so a canvas map can keep the
+ * painted lines and cracks while the photo supplies real aggregate. Only the photo's luminance is used
+ * (its tint is dropped). Pass the detail as a non-colour texture: `gain` is 1 / its mean raw luminance,
+ * which keeps the average multiplier at 1 so the overall tone does not shift.
+ */
+export function addDetailMap(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, gain: number) {
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.detailMap = { value: detail }
+    s.uniforms.detailXf = { value: new THREE.Vector2(detail.repeat.x, detail.repeat.y) }
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vDetailUv;\nuniform vec2 detailXf;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvDetailUv = uv * detailXf;')
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vDetailUv;\nuniform sampler2D detailMap;')
+      .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb *= clamp(dot(texture2D(detailMap, vDetailUv).rgb, vec3(0.2126, 0.7152, 0.0722)) * ${gain.toFixed(3)}, 0.35, 2.2);`)
+  }
+  mat.customProgramCacheKey = () => `detail${gain}`
+}
+
+/**
+ * Points a wall material at its building's style in the façade atlas. Wall UVs count tiles (1 per
+ * 14.4 m across, 1 per 4 floors up); the ground floor is the tile's bottom row and higher floors cycle
+ * its top three, so shopfronts appear once at street level. Gradients come from the continuous UVs, so
+ * mip selection doesn't break at tile seams.
+ */
+export function patchFacade(mat: THREE.MeshStandardMaterial) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aVar;\nvarying float vVar;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvVar = aVar;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying float vVar;
+vec2 facadeUv(vec2 uv) {
+  float ty = uv.y < 0.25 ? uv.y : 0.25 + mod(uv.y - 0.25, 0.75);
+  vec2 l = clamp(vec2(fract(uv.x), ty), vec2(0.003), vec2(0.997));
+  float v = floor(vVar + 0.5);
+  return vec2(mod(v, 2.0) * 0.5, 0.5 - 0.5 * floor(v / 2.0)) + l * 0.5;
+}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+  diffuseColor *= textureGrad(map, facadeUv(vMapUv), dFdx(vMapUv) * 0.5, dFdy(vMapUv) * 0.5);
+#endif`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `float roughnessFactor = roughness;
+#ifdef USE_ROUGHNESSMAP
+  roughnessFactor *= textureGrad(roughnessMap, facadeUv(vRoughnessMapUv), dFdx(vRoughnessMapUv) * 0.5, dFdy(vRoughnessMapUv) * 0.5).g;
+#endif`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'facade-atlas'
 }

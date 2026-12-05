@@ -50,9 +50,14 @@ export function patchCrowdSeats(mat: THREE.MeshStandardMaterial) {
 
 // ---------------------------------------------------------------- fans on foot
 
-const SHIRTS = ['#f4f1ea', '#d7261e', '#1d2a44', '#3ccf9a', '#f2c230', '#a99bf2', '#2f6fb5', '#111318', '#e86a2c', '#ffffff']
+// muted, like a real crowd: whites, navy, black, greys, denim, with the odd bright top
+const SHIRTS = ['#eeece6', '#f6f5f1', '#1f2633', '#14161a', '#5c6169', '#8a8f96', '#3d5573', '#4a6a8f', '#b9b2a2', '#7c2b2b', '#c8342c', '#2f5a46', '#d9b54a', '#2fb38b', '#e4e2dc', '#252a33']
 
-/** A person 1.75 m tall facing +z: trousers, shirt, head, and a right arm hinged at the shoulder. */
+/**
+ * A person 1.75 m tall facing +z (~126 triangles): two legs, a torso that widens to the shoulders, neck,
+ * head (hair is coloured in the shader from the head's top), a hanging left arm and a right arm hinged
+ * at the shoulder so it can wave.
+ */
 function personGeometry() {
   const part = (g: THREE.BufferGeometry, id: number) => {
     const ng = g.index ? g.toNonIndexed() : g
@@ -60,15 +65,26 @@ function personGeometry() {
     ng.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(ng.getAttribute('position').count).fill(id), 1))
     return ng
   }
-  const legs = new THREE.CylinderGeometry(0.17, 0.14, 0.86, 5, 1, true)
-  legs.translate(0, 0.43, 0)
-  const torso = new THREE.CylinderGeometry(0.2, 0.23, 0.62, 6)
+  const leg = (x: number) => {
+    const l = new THREE.CylinderGeometry(0.075, 0.06, 0.86, 5, 1, true)
+    l.translate(x, 0.43, 0)
+    return part(l, 3)
+  }
+  const torso = new THREE.CylinderGeometry(0.21, 0.16, 0.62, 7, 1)
+  torso.scale(1, 1, 0.62)
   torso.translate(0, 1.16, 0)
-  const head = new THREE.SphereGeometry(0.12, 5, 3)
-  head.translate(0, 1.6, 0)
-  const arm = new THREE.BoxGeometry(0.09, 0.6, 0.09)
-  arm.translate(0.26, 1.42 + 0.3, 0)
-  return mergeGeometries([part(legs, 3), part(torso, 0), part(head, 1), part(arm, 2)])!
+  const neck = new THREE.CylinderGeometry(0.05, 0.055, 0.1, 5, 1, true)
+  neck.translate(0, 1.5, 0)
+  const head = new THREE.SphereGeometry(0.105, 6, 4)
+  head.scale(0.92, 1.1, 1)
+  head.translate(0, 1.62, 0.01)
+  const armL = new THREE.CylinderGeometry(0.048, 0.04, 0.6, 4, 1)
+  armL.translate(0, -0.3, 0)
+  armL.rotateZ(-0.08)
+  armL.translate(-0.235, 1.43, 0)
+  const armR = new THREE.CylinderGeometry(0.048, 0.04, 0.6, 4, 1)
+  armR.translate(0.235, 1.43 + 0.3, 0)
+  return mergeGeometries([leg(-0.09), leg(0.09), part(torso, 0), part(neck, 1), part(head, 1), part(armL, 4), part(armR, 2)])!
 }
 
 function personMaterial() {
@@ -76,13 +92,14 @@ function personMaterial() {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms)
     sh.vertexShader =
-      'attribute float aPart;\nattribute float aSeed;\nvarying float vPart;\nvarying float vSeed;\n' +
+      'attribute float aPart;\nattribute float aSeed;\nvarying float vPart;\nvarying float vSeed;\nvarying vec2 vLocal;\n' +
       CHEER +
       sh.vertexShader.replace(
         '#include <begin_vertex>',
         /* glsl */ `#include <begin_vertex>
         vPart = aPart;
         vSeed = aSeed;
+        vLocal = position.xy;
         vec3 ip = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
         float ch = crowdCheer(ip.xz);
         float ph = aSeed * 43.0;
@@ -90,21 +107,26 @@ function personMaterial() {
           // most arms hang down; wavers swing theirs overhead, and more join in as the car passes
           float waver = step(0.62 - 0.45 * ch, fract(aSeed * 7.31));
           float ang = mix(-2.9, sin(uTime * 9.0 + ph) * 0.55, waver);
-          vec2 rel = transformed.xy - vec2(0.26, 1.42);
+          vec2 rel = transformed.xy - vec2(0.235, 1.43);
           float c = cos(ang), s = sin(ang);
-          transformed.xy = vec2(0.26, 1.42) + vec2(c * rel.x - s * rel.y, s * rel.x + c * rel.y);
+          transformed.xy = vec2(0.235, 1.43) + vec2(c * rel.x - s * rel.y, s * rel.x + c * rel.y);
         }
         float hop = max(0.0, sin(uTime * (3.0 + 4.0 * ch) + ph));
         transformed.y += hop * hop * (0.015 + 0.2 * ch);`,
       )
     sh.fragmentShader =
-      'varying float vPart;\nvarying float vSeed;\n' +
+      'varying float vPart;\nvarying float vSeed;\nvarying vec2 vLocal;\n' +
       sh.fragmentShader.replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
-        vec3 skin = mix(vec3(0.82, 0.55, 0.38), vec3(0.2, 0.1, 0.05), fract(vSeed * 3.7));
-        vec3 trousers = mix(vec3(0.01, 0.012, 0.02), vec3(0.14, 0.12, 0.1), fract(vSeed * 5.3));
-        if (vPart > 0.5 && vPart < 2.5) diffuseColor.rgb = skin;
+        vec3 skin = mix(vec3(0.82, 0.58, 0.42), vec3(0.24, 0.13, 0.07), fract(vSeed * 3.7));
+        vec3 hair = mix(vec3(0.02, 0.015, 0.01), vec3(0.42, 0.3, 0.18), pow(fract(vSeed * 9.1), 3.0));
+        vec3 trousers = mix(vec3(0.03, 0.035, 0.05), mix(vec3(0.16, 0.22, 0.32), vec3(0.55, 0.5, 0.4), step(0.7, fract(vSeed * 2.3))), step(0.45, fract(vSeed * 5.3)));
+        vec3 shirt = diffuseColor.rgb;
+        if (vPart > 0.5 && vPart < 1.5) diffuseColor.rgb = (vLocal.y > 1.655 || (vLocal.y > 1.6 && abs(vLocal.x) > 0.08)) ? hair : skin;
+        // arms: sleeve to just above the elbow, skin below (measured along the unbent arm)
+        else if (vPart > 1.5 && vPart < 2.5) diffuseColor.rgb = vLocal.y < 1.6 ? shirt : skin; // modelled pointing up from the shoulder
+        else if (vPart > 3.5) diffuseColor.rgb = vLocal.y > 1.26 ? shirt : skin;
         else if (vPart > 2.5) diffuseColor.rgb = trousers;`,
       )
   }

@@ -7,7 +7,7 @@ import { buildWorld } from './build'
 import { quality } from './quality'
 import { patchCrowdSeats, Spectators } from './crowd'
 import { applyAo, splitIntoTiles } from './tiles'
-import { asphaltTexture, boardTexture, crowdTexture, facadeTexture, fenceTexture, kerbTexture, towerTexture, waterNormalTexture } from './textures'
+import { addDetailMap, asphaltTexture, boardTexture, crowdTexture, facadeAtlas, fenceTexture, kerbTexture, patchFacade, photoTexture, towerTexture, waterNormalTexture } from './textures'
 
 function Instances({ geometry, matrices, material, cast = true }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; material: THREE.Material; cast?: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null)
@@ -115,21 +115,24 @@ function Tiled({ tiles, material, cast = false, receive = true }: { tiles: THREE
   )
 }
 
+// road UVs run 0..1 across the 10 m track and 1 per 20 m along it; this makes each photo tile ~4 m square
+const ROAD_TILE: [number, number] = [2.5, 5]
+
 export default function World({ m }: { m: Monaco }) {
   const g = useMemo(() => buildWorld(m), [m])
 
   const mats = useMemo(() => {
-    const facade = facadeTexture()
+    const facade = facadeAtlas()
     const tower = towerTexture()
     const crowd = crowdTexture()
     const asphalt = asphaltTexture()
     const kerb = kerbTexture()
     const fence = fenceTexture()
     const board = boardTexture('CHIRAG GP   ·   MONTE CARLO   ·')
-    return {
+    const out = {
       terrain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
-      walls: new THREE.MeshStandardMaterial({ map: facade, vertexColors: true, roughness: 0.85 }),
-      tower: new THREE.MeshStandardMaterial({ map: tower, vertexColors: true, roughness: 0.55, metalness: 0.05 }),
+      walls: new THREE.MeshStandardMaterial({ map: facade.map, roughnessMap: facade.gloss, roughness: 1, normalMap: photoTexture('plastered_wall_02_nor_gl_512.jpg', [3, 3]), normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true }),
+      tower: new THREE.MeshStandardMaterial({ map: tower.map, roughnessMap: tower.gloss, vertexColors: true, roughness: 1, metalness: 0.05 }),
       roofs: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
       crowd: new THREE.MeshStandardMaterial({ map: crowd, roughness: 0.9, side: THREE.DoubleSide }),
       standShell: new THREE.MeshStandardMaterial({ color: '#d9d6cf', roughness: 0.8, side: THREE.DoubleSide }),
@@ -139,9 +142,9 @@ export default function World({ m }: { m: Monaco }) {
       green: new THREE.MeshStandardMaterial({ color: '#6c8c45', roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
       pools: new THREE.MeshStandardMaterial({ color: '#3fc2dc', roughness: 0.1, emissive: '#0d4f5c', polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
       piers: new THREE.MeshStandardMaterial({ color: '#cdc4b2', roughness: 0.9 }),
-      asphalt: new THREE.MeshStandardMaterial({ map: asphalt.map, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.5, 0.5), vertexColors: true, color: '#e4dccf', roughness: 0.86, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+      asphalt: new THREE.MeshStandardMaterial({ map: asphalt.map, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.4, 0.4), roughnessMap: photoTexture('asphalt_track_rough_512.jpg', ROAD_TILE), vertexColors: true, color: '#dedcd8', roughness: 0.74, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
       kerb: new THREE.MeshStandardMaterial({ map: kerb, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }),
-      rail: new THREE.MeshStandardMaterial({ color: '#c9ccd1', metalness: 0.7, roughness: 0.35, side: THREE.DoubleSide }),
+      rail: new THREE.MeshStandardMaterial({ color: '#c3c6cb', metalness: 0.85, roughness: 0.42, normalMap: photoTexture('painted_metal_shutter_nor_gl_512.jpg', [6, 1]), normalScale: new THREE.Vector2(0.35, 0.35), side: THREE.DoubleSide }),
       board: new THREE.MeshStandardMaterial({ map: board, roughness: 0.6, side: THREE.DoubleSide }),
       fence: new THREE.MeshStandardMaterial({ map: fence, alphaTest: 0.4, transparent: false, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 }),
       post: new THREE.MeshStandardMaterial({ color: '#8d9198', metalness: 0.6, roughness: 0.4 }),
@@ -153,6 +156,10 @@ export default function World({ m }: { m: Monaco }) {
       yacht: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.1 }),
       mountains: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: false }),
     }
+    // real aggregate under the painted lines: the canvas map keeps the markings, the photo adds the stone
+    patchFacade(out.walls)
+    addDetailMap(out.asphalt, photoTexture('asphalt_track_diff_512.jpg', ROAD_TILE), 8.4)
+    return out
   }, [])
 
   const postGeo = useMemo(() => new THREE.CylinderGeometry(0.05, 0.05, 4.4, 5), [])

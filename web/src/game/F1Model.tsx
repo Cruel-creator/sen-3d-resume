@@ -440,6 +440,47 @@ function ProceduralModel({ kmh, driver, scale = 1 }: { kmh: () => number; driver
 const GLB_URL = `${import.meta.env.BASE_URL}models/cg27.glb`
 useGLTF.preload(GLB_URL)
 
+/**
+ * 2x2 twill carbon weave, drawn in the shader from object-space position (the glb's carbon parts have no
+ * UVs). Each tow changes roughness and tone with its direction, the way real weave flickers as it turns;
+ * it fades out with distance so it never shimmers on screen.
+ */
+function carbonWeave(mat: THREE.MeshStandardMaterial) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vWeaveP;
+varying vec3 vWeaveN;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vWeaveP = position;
+vWeaveN = normal;`)
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vWeaveP;
+varying vec3 vWeaveN;
+float weave() {
+  vec3 an = abs(normalize(vWeaveN));
+  vec2 q = (an.x > an.y && an.x > an.z ? vWeaveP.yz : an.y > an.z ? vWeaveP.xz : vWeaveP.xy) * 140.0;
+  vec2 c = floor(q);
+  vec2 f = fract(q);
+  bool warp = mod(c.x + c.y, 4.0) < 2.0;
+  float across = warp ? f.y : f.x;
+  float tow = 0.55 + 0.45 * sin(across * 3.14159);
+  float fade = 1.0 - clamp(length(fwidth(q)) * 1.5, 0.0, 1.0);
+  return mix(0.5, warp ? tow : 1.0 - tow * 0.8, fade);
+}`,
+      )
+      .replace('#include <map_fragment>', `#include <map_fragment>
+float wv = weave();
+diffuseColor.rgb *= 0.75 + 0.5 * wv;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor *= 0.7 + 0.6 * (1.0 - wv);`)
+  }
+  mat.customProgramCacheKey = () => 'carbonWeave'
+}
+
 /** Shiny metal parts keep a strong environment reflection; everything else stays dark under bright skies. */
 const BRIGHT = new Set(['silver', 'rim_lip'])
 
@@ -454,6 +495,8 @@ function GlbModel({ kmh, gloss = false }: { kmh: () => number; gloss?: boolean }
     const wheels: THREE.Object3D[] = []
     // materials are cloned per instance so the game and Monaco can tune the cached glb differently
     const clones = new Map<THREE.Material, THREE.Material>()
+    // two "CG 27" plates (flap top and tail) stack into a doubled label from the chase camera; keep the tail one
+    root.getObjectByName('cg_flap')?.removeFromParent()
     root.traverse((o: any) => {
       if (o.name.startsWith('wheel_')) wheels.push(o)
       if (!o.isMesh) return
@@ -492,6 +535,7 @@ function GlbModel({ kmh, gloss = false }: { kmh: () => number; gloss?: boolean }
           phys.clearcoat = 0.6
           phys.clearcoatRoughness = 0.18
         }
+        if (mat.name === 'carbon') carbonWeave(mat)
         if (mat.name === 'silver') {
           mat.metalness = 1
           mat.roughness = 0.22
@@ -500,7 +544,11 @@ function GlbModel({ kmh, gloss = false }: { kmh: () => number; gloss?: boolean }
           mat.roughness = 0.35
           if (phys.isMeshPhysicalMaterial) phys.clearcoat = 0.8
         }
-        if (mat.name === 'tyre') mat.color.set('#1a1a1c')
+        if (mat.name === 'tyre') {
+          // used slick: charcoal rubber with a faint satin scuff, not plastic black
+          mat.color.set('#1c1c1e')
+          mat.roughness = 0.82
+        }
         mat.envMapIntensity = BRIGHT.has(mat.name) ? 1.2 : mat.name === 'tyre' ? 0.25 : 0.55
       } else {
         if (phys.isMeshPhysicalMaterial && !BRIGHT.has(mat.name)) {

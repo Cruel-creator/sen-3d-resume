@@ -24,8 +24,49 @@ const fmt = (ms: number) => {
 }
 
 /** Flags the scene as ready once a few frames have actually been drawn (shaders compiled, HDR in). */
+/**
+ * Keeps the race smooth on weak GPUs: every second it checks the frame rate and steps the render
+ * resolution down when it falls under ~50 fps, and back up when it holds 58+. The game is limited by
+ * per-pixel work (post-processing), so resolution is the lever that actually moves the frame rate.
+ */
+function Governor({ min, max }: { min: number; max: number }) {
+  const setDpr = useThree((s) => s.setDpr)
+  const st = useRef({ dpr: max, t: 0, n: 0, good: 0, skip: 2 })
+  const off = useMemo(() => new URLSearchParams(window.location.search).has('nogov'), []) // ?nogov: fixed resolution, for screenshots
+  useFrame((_, dt) => {
+    const g = st.current
+    if (off) return
+    g.t += Math.min(dt, 0.25)
+    g.n++
+    if (g.t < 1) return
+    const fps = g.n / g.t
+    g.t = 0
+    g.n = 0
+    if (g.skip > 0) {
+      g.skip-- // ignore the first seconds (textures uploading, shaders finishing)
+      return
+    }
+    if (fps < 50 && g.dpr > min) {
+      g.dpr = Math.max(min, g.dpr * (fps < 35 ? 0.8 : 0.9))
+      g.good = 0
+      setDpr(g.dpr)
+    } else if (fps > 58 && g.dpr < max && ++g.good >= 3) {
+      g.dpr = Math.min(max, g.dpr * 1.1)
+      g.good = 0
+      setDpr(g.dpr)
+    }
+    if (import.meta.env.DEV) (window as any).__mcPerf = { fps: Math.round(fps), dpr: +g.dpr.toFixed(2) }
+  })
+  return null
+}
+
 function Ready({ onReady }: { onReady: () => void }) {
   const frames = useRef(0)
+  const { scene, gl } = useThree()
+  useEffect(() => {
+    // dev-only handle for performance checks from the browser console
+    if (import.meta.env.DEV) Object.assign(window as any, { __mcDev: { scene, gl } })
+  }, [scene, gl])
   useFrame(() => {
     if (++frames.current === 4) onReady()
   })
@@ -267,7 +308,8 @@ export default function Monaco() {
           frameloop={warm ? 'always' : 'never'}
           shadows
           dpr={q.dpr}
-          gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
+          // canvas-level antialias is off: post-processing draws into its own (multisampled on high) target
+          gl={{ antialias: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
           camera={{ fov: 42, near: 0.5, far: 24000, position: [600, 300, 600] }}
         >
           {/* sea haze: distant hills and towers fade into a warm blue-grey */}
@@ -302,6 +344,7 @@ export default function Monaco() {
           <Drive m={m} cam={cam} stops={stops} />
           <Sound cam={cam} />
           <Post tier={q.tier} />
+          <Governor min={q.minDpr} max={Math.min(q.dpr[1], window.devicePixelRatio || 1)} />
           {/* last, so everything above is in the scene when it compiles */}
           <Warmup onDone={() => setWarm(true)} />
         </Canvas>

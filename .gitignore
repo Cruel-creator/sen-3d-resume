@@ -18,3 +18,4 @@ blender/monaco/out/
 # Local design/product notes and build prompts (never published)
 web/PRODUCT.md
 *prompt*.md
+lookdev/
