@@ -8,7 +8,7 @@ import { quality } from './quality'
 import { patchCrowdSeats, Spectators } from './crowd'
 import { applyAo, splitIntoTiles } from './tiles'
 import { addDetailMap, asphaltTexture, boardTexture, crowdTexture, facadeAtlas, fenceTexture, kerbTexture, night, patchFacade, patchTowerWindows, photoTexture, towerTexture, waterNormalTexture } from './textures'
-import { lampGeometry, lampLens, lampMatrices, lampPool, poolTexture, rooftopGeometry, treeGeometries, treeMatrices } from './scenery'
+import { balconyGeometry, lampGeometry, lampLens, lampMatrices, lampPool, poolTexture, rooftopGeometry, treeGeometries, treeMatrices } from './scenery'
 
 // harbour swell: moored yachts bob and roll gently, each on its own phase (in the vertex shader, so it
 // costs nothing per boat on the CPU)
@@ -53,7 +53,7 @@ function Trees({ geometry, matrices, colours, material }: { geometry: THREE.Buff
 function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; high: boolean }) {
   const s = useMemo(() => {
     const trees = treeMatrices(m, g.buildings, high ? 4200 : 1400)
-    return { geo: treeGeometries(), trees, lamps: lampMatrices(m), lamp: lampGeometry(), lens: lampLens(), pool: lampPool(), roofs: rooftopGeometry(g.buildings) }
+    return { geo: treeGeometries(), trees, lamps: lampMatrices(m), lamp: lampGeometry(), lens: lampLens(), pool: lampPool(), roofs: rooftopGeometry(g.buildings), balconies: balconyGeometry(g.buildings) }
   }, [m, g, high])
   const mats = useMemo(
     () => ({
@@ -63,6 +63,9 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
       lens: new THREE.MeshBasicMaterial({ color: '#3a3329', toneMapped: false }),
       pool: new THREE.MeshBasicMaterial({ map: poolTexture(), color: '#ffb469', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10 }),
       roof: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
+      slab: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }),
+      // tinted glass balustrades: see-through, glossy, catching the sunset
+      rail: new THREE.MeshStandardMaterial({ color: '#9fbcc6', roughness: 0.12, transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide }),
     }),
     [],
   )
@@ -83,6 +86,9 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
       <Instances geometry={s.lens} matrices={s.lamps.lamps} material={mats.lens} cast={false} />
       <Instances geometry={s.pool} matrices={s.lamps.pools} material={mats.pool} cast={false} />
       <mesh geometry={s.roofs} material={mats.roof} receiveShadow />
+      <mesh geometry={s.balconies.slabs} material={mats.slab} castShadow={high} receiveShadow />
+      {/* see-through glass is the costly part: weak GPUs keep the slabs and skip the rails */}
+      {high && <mesh geometry={s.balconies.rails} material={mats.rail} renderOrder={2} />}
     </>
   )
 }

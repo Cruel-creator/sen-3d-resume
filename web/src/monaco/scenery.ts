@@ -235,3 +235,101 @@ export function rooftopGeometry(buildings: Building[]) {
   g.computeVertexNormals()
   return g
 }
+
+/**
+ * Real balconies on the modern towers (30 m and up, the ones wearing the glass-and-balcony facade): a white
+ * slab sticking out 0.9 m at every floor, with a glass balustrade on its edge. They sit exactly on the slabs
+ * the facade texture paints (every 3.3 m from the base), so up close the towers get real depth and shadow
+ * lines, like an architectural render; from far away they read the same as before.
+ * Separate meshes, so the walls' baked shading (matched to their vertex counts) is untouched.
+ */
+export function balconyGeometry(buildings: Building[]) {
+  const FLOOR = 3.3, DEPTH = 0.9, SLAB = 0.3, RAIL = 1.05
+  const sPos: number[] = [], sCol: number[] = [], rPos: number[] = []
+  const c = new THREE.Color()
+  const quad = (out: number[], a: number[], b: number[], cc: number[], d: number[], colour = false) => {
+    out.push(...a, ...b, ...cc, ...a, ...cc, ...d)
+    if (colour) for (let k = 0; k < 6; k++) sCol.push(c.r, c.g, c.b)
+  }
+  for (const b of buildings) {
+    if (b.h < 30 || b.p.length < 6 || landmarkAt(b.p) || (b.n && /casino/i.test(b.n))) continue
+    const N = b.p.length / 2
+    const pts: [number, number][] = []
+    for (let k = 0; k < N; k++) pts.push([b.p[k * 2], b.p[k * 2 + 1]])
+    let area2 = 0
+    for (let k = 0; k < N; k++) {
+      const [ax, az] = pts[k], [bx, bz] = pts[(k + 1) % N]
+      area2 += ax * bz - bx * az
+    }
+    if (area2 < 0) pts.reverse() // counter-clockwise: the outward normal of an edge (dx, dz) is (dz, -dx)
+    const nrm = pts.map((p, k) => {
+      const q = pts[(k + 1) % N]
+      const dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz) || 1
+      return [dz / L, -dx / L, L]
+    })
+    // slab outline: each corner pushed out along the mitred normal, so the ring of slabs closes at corners
+    const outer = pts.map((p, k) => {
+      const a = nrm[(k - 1 + N) % N], n = nrm[k]
+      let mx = a[0] + n[0], mz = a[1] + n[1]
+      const ml = Math.hypot(mx, mz) || 1
+      mx /= ml
+      mz /= ml
+      const s = DEPTH / Math.max(0.4, mx * n[0] + mz * n[1])
+      return [p[0] + mx * s, p[1] + mz * s] as [number, number]
+    })
+    const y0 = b.b + (b.m ?? 0)
+    const floors = Math.floor((b.b + b.h - y0) / FLOOR - 0.5)
+    c.set(['#f6f3ec', '#f1ede4', '#ece8de', '#f4efe3'][b.k % 4])
+    for (let f = 1; f <= floors; f++) {
+      const y = y0 + f * FLOOR, yt = y + SLAB
+      for (let k = 0; k < N; k++) {
+        if (nrm[k][2] < 2.5) continue // tiny jogs in the footprint get no balcony
+        const A = pts[k], C = pts[(k + 1) % N], A2 = outer[k], C2 = outer[(k + 1) % N]
+        quad(sPos, [A[0], y, A[1]], [C[0], y, C[1]], [C2[0], y, C2[1]], [A2[0], y, A2[1]], true) // underside
+        quad(sPos, [A[0], yt, A[1]], [A2[0], yt, A2[1]], [C2[0], yt, C2[1]], [C[0], yt, C[1]], true) // top
+        quad(sPos, [A2[0], y, A2[1]], [C2[0], y, C2[1]], [C2[0], yt, C2[1]], [A2[0], yt, A2[1]], true) // edge
+        quad(rPos, [A2[0], yt, A2[1]], [C2[0], yt, C2[1]], [C2[0], yt + RAIL, C2[1]], [A2[0], yt + RAIL, A2[1]])
+      }
+    }
+    // roof terrace like the renders: a planted garden inside the parapet, under a white pergola frame
+    const yr = b.b + b.h
+    const inset = pts.map((p, k) => {
+      const a = nrm[(k - 1 + N) % N], n = nrm[k]
+      let mx = a[0] + n[0], mz = a[1] + n[1]
+      const ml = Math.hypot(mx, mz) || 1
+      mx /= ml
+      mz /= ml
+      const s = -1.4 / Math.max(0.4, mx * n[0] + mz * n[1])
+      return [p[0] + mx * s, p[1] + mz * s] as [number, number]
+    })
+    let tris: number[][]
+    try {
+      tris = THREE.ShapeUtils.triangulateShape(inset.map(([x, z]) => new THREE.Vector2(x, z)), [])
+    } catch {
+      tris = []
+    }
+    c.set(b.k % 3 ? '#6f8a4a' : '#7d9554')
+    for (const t of tris) {
+      for (const vi of t) sPos.push(inset[vi][0], yr + 0.35, inset[vi][1])
+      for (let k = 0; k < 3; k++) sCol.push(c.r, c.g, c.b)
+    }
+    c.set('#f4f1ea')
+    const yb = yr + 3.1, BEAM = 0.35
+    for (let k = 0; k < N; k++) {
+      const A = inset[k], C = inset[(k + 1) % N]
+      // a beam along each edge (double-sided material) and a cross-shaped post at each corner
+      quad(sPos, [A[0], yb, A[1]], [C[0], yb, C[1]], [C[0], yb + BEAM, C[1]], [A[0], yb + BEAM, A[1]], true)
+      const px = A[0], pz = A[1], h = BEAM / 2
+      quad(sPos, [px - h, yr, pz], [px + h, yr, pz], [px + h, yb, pz], [px - h, yb, pz], true)
+      quad(sPos, [px, yr, pz - h], [px, yr, pz + h], [px, yb, pz + h], [px, yb, pz - h], true)
+    }
+  }
+  const slabs = new THREE.BufferGeometry()
+  slabs.setAttribute('position', new THREE.Float32BufferAttribute(sPos, 3))
+  slabs.setAttribute('color', new THREE.Float32BufferAttribute(sCol, 3))
+  slabs.computeVertexNormals()
+  const rails = new THREE.BufferGeometry()
+  rails.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3))
+  rails.computeVertexNormals()
+  return { slabs, rails }
+}
