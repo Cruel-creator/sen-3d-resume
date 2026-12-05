@@ -1,6 +1,12 @@
-// Procedural race audio with the Web Audio API (no sound files): a turbo V6 that follows revs and throttle,
-// tyre and wind noise, a kerb rumble, the tunnel's slap-back echo, and a crowd that swells near the stands
-// and cheers at the flag. Starts on the first race (a user gesture), and can be muted with M or the HUD.
+// Race audio with the Web Audio API. The engine is built from two real recordings, looped and re-pitched with
+// the revs: a turbo V6 growl for low revs that hands over to an F1 scream up top, with a starter whir and a
+// catch-and-blip when the race starts. Tyres, wind, kerbs, the tunnel echo and the crowd are synthesised.
+// Starts on the first race (a user gesture), and can be muted with M or the HUD.
+//
+// Engine loops (public/monaco/audio), both CC0 / public domain from freesound.org:
+//   engine_hi.mp3 - "F-1-race-cars-restart-1stLap-Turn11-DR081" by Ears68 (2012 Australian GP), freesound.org/s/150338
+//   engine_lo.mp3 - "Long Beach Indy Car 2014-04-13" by Josh Herman, freesound.org/s/235261
+// Each file is one seamless loop padded at both ends, so any window of loop length inside it repeats cleanly.
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useGame } from '../game/store'
@@ -94,7 +100,8 @@ function build() {
     return s
   }
 
-  // engine: firing order, crank order and a harmonic, driven hard into a soft clipper
+  // fallback engine (used only until the recordings load, or if they fail): firing order, crank order and a
+  // harmonic, driven hard into a soft clipper
   const fire = osc('sawtooth', 300)
   const crank = osc('sawtooth', 150)
   const harm = osc('triangle', 600)
@@ -106,8 +113,47 @@ function build() {
   shaper.curve = shaperCurve(2.6)
   shaper.oversample = '2x'
   const tone = filter('lowpass', 1500, 1.4)
+  const synth = gain(1)
   const engine = gain(0)
-  mix.connect(shaper).connect(tone).connect(engine).connect(master)
+  mix.connect(shaper).connect(synth).connect(tone).connect(engine).connect(master)
+
+  // recorded engine: two loops, re-pitched with the revs and cross-faded (low revs -> V6, high revs -> F1)
+  const lo = gain(0)
+  const hi = gain(0)
+  lo.connect(tone)
+  hi.connect(tone)
+  const rec: { lo: AudioBufferSourceNode | null; hi: AudioBufferSourceNode | null } = { lo: null, hi: null }
+  const loop = (file: string, out: GainNode, key: 'lo' | 'hi') =>
+    fetch(`${import.meta.env.BASE_URL}monaco/audio/${file}`)
+      .then((r) => r.arrayBuffer())
+      .then((b) => ctx.decodeAudioData(b))
+      .then((buf) => {
+        const src = ctx.createBufferSource()
+        src.buffer = buf
+        src.loop = true
+        src.loopStart = 0.25
+        src.loopEnd = buf.duration - 0.25
+        src.connect(out)
+        src.start(ctx.currentTime, 0.25)
+        rec[key] = src
+      })
+  Promise.all([loop('engine_lo.mp3', lo, 'lo'), loop('engine_hi.mp3', hi, 'hi')]).catch(() => {
+    rec.lo = rec.hi = null // keep the synth
+  })
+
+  // starter motor: a geared whir with a chug, for the first second of the race
+  const sm = osc('sawtooth', 70)
+  sm.frequency.setValueAtTime(70, now)
+  sm.frequency.linearRampToValueAtTime(125, now + 0.9)
+  const starter = gain(0.65)
+  osc('sine', 18).connect(gain(0.35)).connect(starter.gain)
+  const sEnv = gain(0)
+  sm.connect(filter('lowpass', 900, 1.2)).connect(starter).connect(sEnv).connect(master)
+  sEnv.gain.setValueAtTime(0, now)
+  sEnv.gain.linearRampToValueAtTime(0.5, now + 0.08)
+  sEnv.gain.setValueAtTime(0.5, now + 0.85)
+  sEnv.gain.linearRampToValueAtTime(0, now + 1.05)
+  sm.stop(now + 1.2)
   // turbo / energy-recovery whine
   const whine = osc('sine', 3000)
   const whineG = gain(0)
@@ -139,7 +185,7 @@ function build() {
   c1.connect(filter('bandpass', 2300, 1.4)).connect(gain(0.5)).connect(crowd)
   crowd.connect(master)
 
-  return { ctx, master, fire, crank, harm, tone, engine, whine, whineG, send, road, wind, kerbDepth, crowd }
+  return { ctx, master, fire, crank, harm, tone, engine, synth, lo, hi, rec, born: now, whine, whineG, send, road, wind, kerbDepth, crowd }
 }
 
 type Graph = ReturnType<typeof build>
@@ -208,18 +254,39 @@ export default function Sound({ cam }: { cam: CamMode }) {
     if (!enabled) return
     const sp = Math.min(1, tele.kmh / 130)
 
+    // start-up: silent while the starter turns, then the engine catches with a blip and settles to idle
+    const age = T - a.born
+    const caught = age > 0.95
+    const blip = age > 0.95 && age < 1.35 ? 0.3 : 0
     // revs: idle at a standstill, otherwise the gearbox rpm (0.35..1 across each gear)
-    const rpmTarget = tele.kmh < 3 ? 0.28 + tele.throttle * 0.1 : tele.rpm
-    s.rpm += (rpmTarget - s.rpm) * Math.min(1, dt * 14)
-    s.load += (tele.throttle - s.load) * Math.min(1, dt * 8)
-    const f = ((4000 + s.rpm * 8000) / 60) * 3 // V6 firing frequency
+    const rpmTarget = (tele.kmh < 3 ? 0.28 + tele.throttle * 0.1 : tele.rpm) + blip
+    s.rpm += ((caught ? rpmTarget : 0.12) - s.rpm) * Math.min(1, dt * 14)
+    s.load += (Math.max(tele.throttle, blip ? 1 : 0) - s.load) * Math.min(1, dt * 8)
+    const f = ((4000 + s.rpm * 8000) / 60) * 3 // V6 firing frequency (fallback synth)
     set(a.fire.frequency, f, 0.02)
     set(a.crank.frequency, f / 2, 0.02)
     set(a.harm.frequency, f * 2.01, 0.02)
-    set(a.tone.frequency, 500 + s.load * 3200 + s.rpm * 1400, 0.04)
     const camG = CAM_GAIN[cam]
     const tun = tele.tunnel
-    set(a.engine.gain, (0.12 + 0.3 * s.load + 0.06 * s.rpm) * camG * (1 + 0.35 * tun), 0.04)
+    const on = caught ? 1 : 0
+    const { lo, hi } = a.rec
+    if (lo && hi) {
+      // pitch of the firing note: ~260 Hz at idle up to ~1150 Hz at the limiter; each loop's own note is 695 / 930 Hz
+      const note = 260 + Math.max(-0.4, Math.min(1, (s.rpm - 0.28) / 0.72)) * 890
+      set(lo.playbackRate, note / 695, 0.02)
+      set(hi.playbackRate, note / 930, 0.02)
+      let w = Math.max(0, Math.min(1, (s.rpm - 0.3) / 0.25)) // V6 only at idle and crawling, F1 from mid revs up
+      w = w * w * (3 - 2 * w)
+      set(a.lo.gain, Math.cos((w * Math.PI) / 2), 0.03)
+      set(a.hi.gain, Math.sin((w * Math.PI) / 2), 0.03)
+      set(a.synth.gain, 0, 0.1)
+      // open throttle is bright and loud; lifting muffles it
+      set(a.tone.frequency, 700 + s.load * 7000 + s.rpm * 1500, 0.04)
+      set(a.engine.gain, (0.35 + 0.65 * s.load) * 0.42 * camG * (1 + 0.35 * tun) * on, 0.04)
+    } else {
+      set(a.tone.frequency, 500 + s.load * 3200 + s.rpm * 1400, 0.04)
+      set(a.engine.gain, (0.12 + 0.3 * s.load + 0.06 * s.rpm) * camG * (1 + 0.35 * tun) * on, 0.04)
+    }
     set(a.whine.frequency, 1800 + s.rpm * 3400, 0.05)
     set(a.whineG.gain, 0.012 * s.load * s.rpm * camG, 0.1)
     set(a.send.gain, tun * 0.7, 0.15)

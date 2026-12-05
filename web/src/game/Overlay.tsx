@@ -32,12 +32,12 @@ export function StopCard() {
   const id = useGame((s) => s.activeStop)
   const close = useGame((s) => s.closeStop)
   const stop = STOPS.find((s) => s.id === id)
-  // every card closes itself; the pit card lists the agents, so it stays longer. Hovering pauses it.
+  // every card closes itself after 3.5 s so it never sits over the car for long; hovering pauses it
   const [hold, setHold] = useState(false)
   useEffect(() => setHold(false), [id])
   useEffect(() => {
     if (!stop || hold) return
-    const t = window.setTimeout(close, stop.agents ? 15000 : 8000)
+    const t = window.setTimeout(close, 3500)
     return () => window.clearTimeout(t)
   }, [stop, close, hold])
   if (!stop) return null
