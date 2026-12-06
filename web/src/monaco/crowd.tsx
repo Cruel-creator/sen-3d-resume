@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { CELL, bucket } from './cull'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useGame } from '../game/store'
 import { tele } from './Drive'
@@ -135,29 +136,40 @@ function personMaterial() {
 }
 
 export function Spectators({ people, level, max }: { people: Float32Array; level: Float32Array; max: number }) {
+  // one instanced mesh per map square, so the stands behind the camera or far away are skipped (cull.ts)
   const mesh = useMemo(() => {
     const total = people.length / 4
     const count = Math.min(total, max)
-    const geo = personGeometry()
-    const seeds = new Float32Array(count)
-    const im = new THREE.InstancedMesh(geo, personMaterial(), count)
+    const ids = Array.from({ length: count }, (_, j) => j)
+    const at = (j: number) => Math.floor((j * total) / count) * 4
+    const base = personGeometry()
+    const mat = personMaterial()
+    const group = new THREE.Group()
     const o = new THREE.Object3D()
     const col = new THREE.Color()
-    for (let j = 0; j < count; j++) {
-      const k = Math.floor((j * total) / count) * 4
-      o.position.set(people[k], people[k + 1], people[k + 2])
-      o.rotation.set(0, people[k + 3], 0)
-      const s = 0.92 + ((j * 0.618) % 1) * 0.16
-      o.scale.set(s, s, s)
-      o.updateMatrix()
-      im.setMatrixAt(j, o.matrix)
-      im.setColorAt(j, col.set(SHIRTS[(j * 7 + (j >> 3)) % SHIRTS.length]))
-      seeds[j] = (j * 0.754877666) % 1
+    for (const chunk of bucket(ids, (j) => [people[at(j)], people[at(j) + 2]], CELL)) {
+      const geo = base.clone()
+      const seeds = new Float32Array(chunk.length)
+      const im = new THREE.InstancedMesh(geo, mat, chunk.length)
+      chunk.forEach((j, n) => {
+        const k = at(j)
+        o.position.set(people[k], people[k + 1], people[k + 2])
+        o.rotation.set(0, people[k + 3], 0)
+        const s = 0.92 + ((j * 0.618) % 1) * 0.16
+        o.scale.set(s, s, s)
+        o.updateMatrix()
+        im.setMatrixAt(n, o.matrix)
+        im.setColorAt(n, col.set(SHIRTS[(j * 7 + (j >> 3)) % SHIRTS.length]))
+        seeds[n] = (j * 0.754877666) % 1
+      })
+      geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1))
+      im.computeBoundingSphere()
+      im.receiveShadow = true
+      im.userData.far = 350
+      group.add(im)
     }
-    geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1))
-    im.computeBoundingSphere()
-    im.receiveShadow = true
-    return im
+    base.dispose()
+    return group
   }, [people, max])
 
   useEffect(() => {
@@ -168,8 +180,8 @@ export function Spectators({ people, level, max }: { people: Float32Array; level
   }, [level])
   useEffect(
     () => () => {
-      mesh.geometry.dispose()
-      ;(mesh.material as THREE.Material).dispose()
+      mesh.children.forEach((c) => (c as THREE.InstancedMesh).geometry.dispose())
+      ;((mesh.children[0] as THREE.InstancedMesh | undefined)?.material as THREE.Material | undefined)?.dispose()
     },
     [mesh],
   )

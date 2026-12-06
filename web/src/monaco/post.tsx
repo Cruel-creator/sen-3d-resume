@@ -67,7 +67,8 @@ export default function Post({ tier }: { tier: Tier }) {
     <EffectComposer ref={composer} multisampling={high ? 4 : 0} enableNormalPass={false}>
       {high ? <N8AO aoRadius={1.6} distanceFalloff={1} intensity={1.6} halfRes quality="performance" /> : <></>}
       <primitive object={exposure} />
-      <Bloom mipmapBlur luminanceThreshold={0.82} luminanceSmoothing={0.25} intensity={high ? 0.55 : 0.4} />
+      {/* weak GPUs: a shorter, lower-resolution glow chain (it cost as much as the whole scene on an Intel UHD) */}
+      <Bloom mipmapBlur luminanceThreshold={0.82} luminanceSmoothing={0.25} intensity={high ? 0.55 : 0.4} levels={high ? 8 : 4} resolutionScale={high ? 0.5 : 0.35} />
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       <primitive object={grade} />
       <Vignette offset={0.32} darkness={0.42} />

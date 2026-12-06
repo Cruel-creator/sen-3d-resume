@@ -2,11 +2,14 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TRACK_W, sideOf, type Monaco } from './data'
+import { quality } from './quality'
 
 const tmpC = new THREE.Color()
 
 // Riviera palette: cream, ochre, salmon, pale yellow, white stucco, sand
 const FACADES = ['#efe2c6', '#e7cf9f', '#f1e4d3', '#e6c1a0', '#d8b07f', '#f5f0e6', '#ead8b4', '#d9c3a2']
+// sampled from street photos along the circuit (Boulevard Albert 1er, Avenue d'Ostende, Sainte Dévote)
+const TRACKSIDE = ['#e9b28c', '#f0cd8c', '#e7a98c', '#f3e2c2', '#efc4a2', '#e6cf98', '#f6eee0', '#dca277', '#f2d6b8', '#e8bc9a']
 const TERRACOTTA = ['#b4633f', '#a85a3c', '#bf6e47', '#9c5136', '#b8704e']
 const tmpHsl = { h: 0, s: 0, l: 0 }
 /** OSM colour tags can be loud ("yellow", "lime"): keep them in a sun-faded Riviera range. */
@@ -60,9 +63,13 @@ export function terrainGeometry(m: Monaco) {
     }
   }
   const idx: number[] = []
+  // under the opaque sea (weak GPUs) the deep seabed is never seen: a fifth of the terrain's triangles
+  const hideBed = !quality().fancySea
+  const deep = (k: number) => seaMask[k] && heights[k] < -3
   for (let j = 0; j < nz - 1; j++)
     for (let i = 0; i < nx - 1; i++) {
       const a = j * nx + i
+      if (hideBed && deep(a) && deep(a + 1) && deep(a + nx) && deep(a + nx + 1)) continue
       // skip the ramps that would drop from the tunnel roof across a portal (data.ts tunnelMask)
       const ramp = (...v: number[]) => v.some((k) => tunnelMask[k] === 2) && v.some((k) => tunnelMask[k] === 1)
       if (!ramp(a, a + nx, a + 1)) idx.push(a, a + nx, a + 1)
@@ -86,6 +93,22 @@ export const LANDMARK_SITES = {
   hotelDeParis: { x: 483, z: -431 },
   casino: { x: 586, z: -467 },
   fairmont: { x: 691, z: -493 },
+  hermitage: { x: 411, z: -358 },
+  yachtClub: { x: 541, z: -273 },
+  cafeDeParis: { x: 540, z: -540 },
+  portPalace: { x: 230, z: -243 },
+  // placed from OpenStreetMap (the chapel and the tower are named there; the hotel sits by its OSM node)
+  sainteDevote: { x: -34.3, z: -280.9 },
+  metropole: { x: 539.5, z: -627.8 },
+  mirabeau: { x: 646.6, z: -699.6 },
+  // One Monte-Carlo: seven rounded pavilions (blocks A-G) beside the Hôtel de Paris
+  oneA: { x: 404, z: -444 },
+  oneB: { x: 388, z: -455 },
+  oneC: { x: 430, z: -478 },
+  oneD: { x: 414, z: -489 },
+  oneE: { x: 399, z: -501 },
+  oneF: { x: 383, z: -513 },
+  oneG: { x: 370, z: -475 },
 } as const
 export type LandmarkId = keyof typeof LANDMARK_SITES
 
@@ -100,7 +123,7 @@ export function centroidOf(flat: number[]): [number, number] {
 
 export function landmarkAt(flat: number[]): LandmarkId | null {
   const [x, z] = centroidOf(flat)
-  for (const [id, c] of Object.entries(LANDMARK_SITES)) if (Math.hypot(x - c.x, z - c.z) < 12) return id as LandmarkId
+  for (const [id, c] of Object.entries(LANDMARK_SITES)) if (Math.hypot(x - c.x, z - c.z) < 6) return id as LandmarkId
   return null
 }
 
@@ -143,6 +166,9 @@ export function buildingGeometries(m: Monaco) {
     bz /= poly.length
     const belle = b.h < 30 && Math.hypot(bx - BELLE.x, bz - BELLE.z) < BELLE.r
     if (belle) tmpC.set(['#f1e3c4', '#ecd9b6', '#f4e9d2'][b.k % 3])
+    // the blocks you actually drive past get Monaco's real street colours (salmon, ochre, peach, butter
+    // yellow, cream, white stucco) instead of the paler background mix; real OSM colour tags still win
+    else if (!casino && !b.c && b.h < 30 && m.track.nearest(bx, bz, 70) >= 0) tmpC.set(TRACKSIDE[(b.k * 7 + 3) % TRACKSIDE.length])
     const modern = !casino && !belle && b.h >= 30
     if (modern) tmpC.set(['#f2efe8', '#e9e4d8', '#dcd8d0', '#efe6d2'][b.k % 4])
     const { r, g, b: bl } = tmpC

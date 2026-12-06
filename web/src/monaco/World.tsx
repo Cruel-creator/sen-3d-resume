@@ -8,6 +8,8 @@ import { quality } from './quality'
 import { patchCrowdSeats, Spectators } from './crowd'
 import { applyAo, splitIntoTiles } from './tiles'
 import { addDetailMap, asphaltTexture, boardTexture, crowdTexture, facadeAtlas, fenceTexture, kerbTexture, night, patchFacade, patchTowerWindows, photoTexture, towerTexture, waterNormalTexture } from './textures'
+import { patchWater, shoreMap, waterUniforms } from './water'
+import { CELL, DrawDistance, bucket, matrixXZ } from './cull'
 import { balconyGeometry, lampGeometry, lampLens, lampMatrices, lampPool, poolTexture, rooftopGeometry, treeGeometries, treeMatrices } from './scenery'
 
 // harbour swell: moored yachts bob and roll gently, each on its own phase (in the vertex shader, so it
@@ -32,7 +34,18 @@ function patchSwell(mat: THREE.MeshStandardMaterial) {
 }
 
 /** Trees with a per-instance tint, so a hillside of the same three models never reads as one green. */
-function Trees({ geometry, matrices, colours, material }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; colours: THREE.Color[]; material: THREE.Material }) {
+function Trees({ geometry, matrices, colours, material, far }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; colours: THREE.Color[]; material: THREE.Material; far: number }) {
+  const chunks = useMemo(() => bucket(matrices.map((_, i) => i), (i) => matrixXZ(matrices[i]), CELL), [matrices])
+  return (
+    <>
+      {chunks.map((ids, k) => (
+        <TreeChunk key={k} geometry={geometry} matrices={ids.map((i) => matrices[i])} colours={ids.map((i) => colours[i])} material={material} far={far} />
+      ))}
+    </>
+  )
+}
+
+function TreeChunk({ geometry, matrices, colours, material, far }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; colours: THREE.Color[]; material: THREE.Material; far: number }) {
   const ref = useRef<THREE.InstancedMesh>(null)
   useEffect(() => {
     const m = ref.current
@@ -46,14 +59,16 @@ function Trees({ geometry, matrices, colours, material }: { geometry: THREE.Buff
     m.computeBoundingSphere()
   }, [matrices, colours])
   if (!matrices.length) return null
-  return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} receiveShadow />
+  return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} receiveShadow userData={{ far }} />
 }
 
 /** Hillside trees, street lamps (lit with the dusk) and rooftop kit: see scenery.ts. */
 function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; high: boolean }) {
   const s = useMemo(() => {
     const trees = treeMatrices(m, g.buildings, high ? 4200 : 1400)
-    return { geo: treeGeometries(), trees, lamps: lampMatrices(m), lamp: lampGeometry(), lens: lampLens(), pool: lampPool(), roofs: rooftopGeometry(g.buildings), balconies: balconyGeometry(g.buildings) }
+    const s0 = { geo: treeGeometries(), trees, lamps: lampMatrices(m), lamp: lampGeometry(), lens: lampLens(), pool: lampPool(), roofs: rooftopGeometry(g.buildings), balconies: balconyGeometry(g.buildings) }
+    // the rooftop kit and balconies are one mesh each across the whole city: cut them into culled tiles
+    return { ...s0, roofTiles: splitIntoTiles(s0.roofs, TILE), slabTiles: splitIntoTiles(s0.balconies.slabs, TILE), railTiles: splitIntoTiles(s0.balconies.rails, TILE) }
   }, [m, g, high])
   const mats = useMemo(
     () => ({
@@ -79,21 +94,32 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
   })
   return (
     <>
-      <Trees geometry={s.geo.pine} matrices={s.trees.matrices.pine} colours={s.trees.colours.pine} material={mats.tree} />
-      <Trees geometry={s.geo.cypress} matrices={s.trees.matrices.cypress} colours={s.trees.colours.cypress} material={mats.tree} />
-      <Trees geometry={s.geo.bush} matrices={s.trees.matrices.bush} colours={s.trees.colours.bush} material={mats.tree} />
-      <Instances geometry={s.lamp} matrices={s.lamps.lamps} material={mats.lamp} cast={high} />
-      <Instances geometry={s.lens} matrices={s.lamps.lamps} material={mats.lens} cast={false} />
-      <Instances geometry={s.pool} matrices={s.lamps.pools} material={mats.pool} cast={false} />
-      <mesh geometry={s.roofs} material={mats.roof} receiveShadow />
-      <mesh geometry={s.balconies.slabs} material={mats.slab} castShadow={high} receiveShadow />
+      <Trees geometry={s.geo.pine} matrices={s.trees.matrices.pine} colours={s.trees.colours.pine} material={mats.tree} far={1100} />
+      <Trees geometry={s.geo.cypress} matrices={s.trees.matrices.cypress} colours={s.trees.colours.cypress} material={mats.tree} far={900} />
+      <Trees geometry={s.geo.bush} matrices={s.trees.matrices.bush} colours={s.trees.colours.bush} material={mats.tree} far={450} />
+      <Instances geometry={s.lamp} matrices={s.lamps.lamps} material={mats.lamp} cast={high} far={500} />
+      <Instances geometry={s.lens} matrices={s.lamps.lamps} material={mats.lens} cast={false} far={500} />
+      <Instances geometry={s.pool} matrices={s.lamps.pools} material={mats.pool} cast={false} far={400} />
+      <Tiled tiles={s.roofTiles} material={mats.roof} far={900} />
+      <Tiled tiles={s.slabTiles} material={mats.slab} cast={high} far={700} />
       {/* see-through glass is the costly part: weak GPUs keep the slabs and skip the rails */}
-      {high && <mesh geometry={s.balconies.rails} material={mats.rail} renderOrder={2} />}
+      {high && <Tiled tiles={s.railTiles} material={mats.rail} receive={false} order={2} far={450} />}
     </>
   )
 }
 
-function Instances({ geometry, matrices, material, cast = true }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; material: THREE.Material; cast?: boolean }) {
+function Instances({ geometry, matrices, material, cast = true, far = 0 }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; material: THREE.Material; cast?: boolean; far?: number }) {
+  const chunks = useMemo(() => bucket(matrices, matrixXZ, CELL), [matrices])
+  return (
+    <>
+      {chunks.map((c, k) => (
+        <InstanceChunk key={k} geometry={geometry} matrices={c} material={material} cast={cast} far={far} />
+      ))}
+    </>
+  )
+}
+
+function InstanceChunk({ geometry, matrices, material, cast, far }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; material: THREE.Material; cast: boolean; far: number }) {
   const ref = useRef<THREE.InstancedMesh>(null)
   useEffect(() => {
     const m = ref.current
@@ -103,7 +129,7 @@ function Instances({ geometry, matrices, material, cast = true }: { geometry: TH
     m.computeBoundingSphere()
   }, [matrices])
   if (!matrices.length) return null
-  return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} castShadow={cast} receiveShadow />
+  return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} castShadow={cast} receiveShadow userData={far ? { far } : undefined} />
 }
 
 function TyreWall({ items, material, cast = true }: { items: { m: THREE.Matrix4; red: boolean }[]; material: THREE.Material; cast?: boolean }) {
@@ -125,7 +151,7 @@ function TyreWall({ items, material, cast = true }: { items: { m: THREE.Matrix4;
   return <instancedMesh ref={ref} args={[geo, material, items.length]} castShadow={cast} receiveShadow />
 }
 
-function Sea({ fancy }: { fancy: boolean }) {
+function Sea({ fancy, m, yachts }: { fancy: boolean; m: Monaco; yachts: THREE.Matrix4[] }) {
   const tex = useMemo(() => {
     const t = waterNormalTexture()
     t.repeat.set(500, 500)
@@ -136,41 +162,39 @@ function Sea({ fancy }: { fancy: boolean }) {
     t.repeat.set(170, 170)
     return t
   }, [tex])
+  const shore = useMemo(() => shoreMap(m, yachts), [m, yachts])
+  const material = useMemo(() => {
+    const mat = fancy
+      ? new THREE.MeshPhysicalMaterial({
+          roughness: 0.06,
+          metalness: 0,
+          normalMap: tex,
+          normalScale: new THREE.Vector2(0.35, 0.35),
+          clearcoat: 1,
+          clearcoatRoughness: 0.15,
+          clearcoatNormalMap: tex2,
+          clearcoatNormalScale: new THREE.Vector2(0.25, 0.25),
+          transparent: true,
+          opacity: 0.9,
+          envMapIntensity: 1.2,
+        })
+      : // one normal map, opaque, no clearcoat: about a third of the per-pixel cost
+        new THREE.MeshStandardMaterial({ roughness: 0.12, metalness: 0, normalMap: tex, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 1.1 })
+    patchWater(mat, shore)
+    return mat
+  }, [fancy, tex, tex2, shore])
+  useEffect(() => () => material.dispose(), [material])
+  useEffect(() => () => shore.map.dispose(), [shore])
   useFrame((_, dt) => {
     tex.offset.x += dt * 0.004
     tex.offset.y += dt * 0.0025
     tex2.offset.x -= dt * 0.0018
     tex2.offset.y += dt * 0.0011
+    waterUniforms.uTime.value += dt
   })
   return (
-    <mesh rotation-x={-Math.PI / 2} position-y={0} receiveShadow={fancy}>
+    <mesh rotation-x={-Math.PI / 2} position-y={0} receiveShadow={fancy} material={material}>
       <planeGeometry args={[20000, 20000]} />
-      {fancy ? (
-        <meshPhysicalMaterial
-          color="#1d6a86"
-          roughness={0.06}
-          metalness={0}
-          normalMap={tex}
-          normalScale={new THREE.Vector2(0.35, 0.35)}
-          clearcoat={1}
-          clearcoatRoughness={0.15}
-          clearcoatNormalMap={tex2}
-          clearcoatNormalScale={new THREE.Vector2(0.25, 0.25)}
-          transparent
-          opacity={0.9}
-          envMapIntensity={1.2}
-        />
-      ) : (
-        // one normal map, opaque, no clearcoat: about a third of the per-pixel cost
-        <meshStandardMaterial
-          color="#1a6580"
-          roughness={0.12}
-          metalness={0}
-          normalMap={tex}
-          normalScale={new THREE.Vector2(0.35, 0.35)}
-          envMapIntensity={1.1}
-        />
-      )}
     </mesh>
   )
 }
@@ -189,11 +213,11 @@ const AO_FLOOR: Record<string, number> = {
 const TILE = 240
 
 /** One big static mesh, drawn as frustum-culled tiles. */
-function Tiled({ tiles, material, cast = false, receive = true }: { tiles: THREE.BufferGeometry[]; material: THREE.Material; cast?: boolean; receive?: boolean }) {
+function Tiled({ tiles, material, cast = false, receive = true, far = 0, order }: { tiles: THREE.BufferGeometry[]; material: THREE.Material; cast?: boolean; receive?: boolean; far?: number; order?: number }) {
   return (
     <>
       {tiles.map((t, k) => (
-        <mesh key={k} geometry={t} material={material} castShadow={cast} receiveShadow={receive} />
+        <mesh key={k} geometry={t} material={material} castShadow={cast} receiveShadow={receive} renderOrder={order} userData={far ? { far } : undefined} />
       ))}
     </>
   )
@@ -206,7 +230,8 @@ export default function World({ m }: { m: Monaco }) {
   const g = useMemo(() => buildWorld(m), [m])
 
   const mats = useMemo(() => {
-    const facade = facadeAtlas()
+    // strong GPUs get the 1024-per-tile atlas; phones and integrated GPUs keep 512 (a quarter of the memory)
+    const facade = facadeAtlas(quality().tier === 'high' ? 2 : 1)
     const tower = towerTexture()
     const crowd = crowdTexture()
     const asphalt = asphaltTexture()
@@ -215,7 +240,7 @@ export default function World({ m }: { m: Monaco }) {
     const board = boardTexture('CHIRAG GP   ·   MONTE CARLO   ·')
     const out = {
       terrain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
-      walls: new THREE.MeshStandardMaterial({ map: facade.map, roughnessMap: facade.gloss, roughness: 1, normalMap: photoTexture('plastered_wall_02_nor_gl_512.jpg', [3, 3]), normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true }),
+      walls: new THREE.MeshStandardMaterial({ map: facade.map, roughnessMap: facade.gloss, roughness: 1, normalMap: facade.normal, normalScale: new THREE.Vector2(1, 1), vertexColors: true }),
       tower: new THREE.MeshStandardMaterial({ map: tower.map, roughnessMap: tower.gloss, vertexColors: true, roughness: 1, metalness: 0.05 }),
       roofs: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
       crowd: new THREE.MeshStandardMaterial({ map: crowd, roughness: 0.9, side: THREE.DoubleSide }),
@@ -303,7 +328,7 @@ export default function World({ m }: { m: Monaco }) {
 
   return (
     <group>
-      <Sea fancy={q.fancySea} />
+      <Sea fancy={q.fancySea} m={m} yachts={g.yachts} />
       <Tiled tiles={t.terrain} material={mats.terrain} />
       <mesh geometry={g.mountains} material={mats.mountains} />
       <Tiled tiles={t.green} material={mats.green} />
@@ -320,18 +345,19 @@ export default function World({ m }: { m: Monaco }) {
       <TyreWall items={g.tyres} material={mats.tyre} cast={city} />
       {/* circuit */}
       <Tiled tiles={t.asphalt} material={mats.asphalt} />
-      <Tiled tiles={t.kerbs} material={mats.kerb} />
+      <Tiled tiles={t.kerbs} material={mats.kerb} far={500} />
       <mesh geometry={g.track.sfLine} material={mats.line} />
-      <Tiled tiles={t.rails} material={mats.rail} cast={city} />
-      <Tiled tiles={t.boards} material={mats.board} />
-      <Tiled tiles={t.fence} material={mats.fence} receive={false} />
+      <Tiled tiles={t.rails} material={mats.rail} cast={city} far={550} />
+      <Tiled tiles={t.boards} material={mats.board} far={450} />
+      <Tiled tiles={t.fence} material={mats.fence} receive={false} far={350} />
       <mesh geometry={g.track.tunnelWalls} material={mats.tunnel} castShadow />
       <mesh geometry={g.track.tunnelLights} material={mats.tunnelLight} />
       <mesh geometry={g.track.tunnelWallLights} material={mats.tunnelWallLight} />
-      <Instances geometry={postGeo} matrices={g.track.posts} material={mats.post} cast={false} />
-      <Instances geometry={g.palm} matrices={g.palms} material={mats.palm} cast={city} />
+      <Instances geometry={postGeo} matrices={g.track.posts} material={mats.post} cast={false} far={350} />
+      <Instances geometry={g.palm} matrices={g.palms} material={mats.palm} cast={city} far={800} />
       <Scenery m={m} g={g} high={q.tier === 'high'} />
-      <Instances geometry={g.yacht} matrices={g.yachts} material={mats.yacht} cast={city} />
+      <Instances geometry={g.yacht} matrices={g.yachts} material={mats.yacht} cast={city} far={1400} />
+      <DrawDistance />
     </group>
   )
 }

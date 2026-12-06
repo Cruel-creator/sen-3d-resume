@@ -19,34 +19,52 @@ function rand(seed: number) {
 /**
  * Façade atlas: four street styles in a 2x2 atlas, each tile 4 bays x 4 floors with the ground floor at
  * the bottom (shops, cafés, arcades). Walls are white plaster so each building's vertex colour tints
- * them. A matching roughness atlas makes the glass glossy (it reflects the sky) and the plaster matte.
+ * them. Alongside the colour it paints a roughness atlas (glass glossy, plaster matte) and a height
+ * atlas that becomes a normal map, so windows sit in real reveals and sills, cornices, shutters and
+ * balconies stand proud and catch the low sun.
  * Styles: 0 Riviera shutters, 1 Belle Époque stone, 2 post-war blinds and slab balconies, 3 pastel
  * Italianate with pilasters. World.tsx samples it with `facadeUv` (upper floors cycle the top three rows).
+ * Everything is drawn in 512-per-tile units; `res` 2 renders at 1024 per tile for strong GPUs.
  */
-export function facadeAtlas() {
+export function facadeAtlas(res: 1 | 2 = 1) {
   const S = 512
-  const [c, g] = canvas(S * 2, S * 2)
-  const [gc, k] = canvas(S * 2, S * 2)
+  const P = S * 2 * res
+  const [c, g] = canvas(P, P)
+  const [gc, k] = canvas(P, P)
+  const [hc, h] = canvas(P, P)
+  for (const ctx of [g, k, h]) ctx.setTransform(res, 0, 0, res, 0, 0)
   const r = rand(11)
   const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]
   const ro = (v: number) => {
     const n = Math.round(v * 255)
     return `rgb(${n},${n},${n})`
   }
-  /** colour + roughness rectangle */
-  const box = (x: number, y: number, w: number, h: number, col: string | CanvasGradient, rough: number) => {
+  const ht = (v: number) => `rgb(${v},${v},${v})`
+  /** colour + roughness (+ height, 128 = wall plane) rectangle */
+  const box = (x: number, y: number, w: number, hh: number, col: string | CanvasGradient, rough: number, height?: number) => {
     g.fillStyle = col
-    g.fillRect(x, y, w, h)
+    g.fillRect(x, y, w, hh)
     k.fillStyle = ro(rough)
-    k.fillRect(x, y, w, h)
+    k.fillRect(x, y, w, hh)
+    if (height !== undefined) {
+      h.fillStyle = ht(height)
+      h.fillRect(x, y, w, hh)
+    }
+  }
+  /** height-only rectangle */
+  const lift = (x: number, y: number, w: number, hh: number, height: number) => {
+    h.fillStyle = ht(height)
+    h.fillRect(x, y, w, hh)
   }
   /** colour-only shadow (depth cue) */
-  const shade = (x: number, y: number, w: number, h: number, a: number) => {
+  const shade = (x: number, y: number, w: number, hh: number, a: number) => {
     g.fillStyle = `rgba(48,38,30,${a})`
-    g.fillRect(x, y, w, h)
+    g.fillRect(x, y, w, hh)
   }
-  const line = (x1: number, y1: number, x2: number, y2: number, col: string, rough: number, w = 2) => {
-    for (const [ctx, s] of [[g, col], [k, ro(rough)]] as const) {
+  const line = (x1: number, y1: number, x2: number, y2: number, col: string, rough: number, w = 2, height?: number) => {
+    const ctxs: [CanvasRenderingContext2D, string][] = [[g, col], [k, ro(rough)]]
+    if (height !== undefined) ctxs.push([h, ht(height)])
+    for (const [ctx, s] of ctxs) {
       ctx.strokeStyle = s
       ctx.lineWidth = w
       ctx.beginPath()
@@ -55,65 +73,177 @@ export function facadeAtlas() {
       ctx.stroke()
     }
   }
-  const glass = (x: number, y: number, w: number, h: number, arch = false) => {
-    const grd = g.createLinearGradient(0, y, 0, y + h)
-    grd.addColorStop(0, '#3a4b57')
-    grd.addColorStop(1, '#11181d')
-    for (const [ctx, s] of [[g, grd], [k, ro(0.1)]] as const) {
+  const path = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, hh: number, arch: boolean) => {
+    ctx.beginPath()
+    if (arch) {
+      ctx.moveTo(x, y + hh)
+      ctx.lineTo(x, y + w / 2)
+      ctx.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0)
+      ctx.lineTo(x + w, y + hh)
+      ctx.closePath()
+    } else ctx.rect(x, y, w, hh)
+  }
+  const glass = (x: number, y: number, w: number, hh: number, arch = false) => {
+    // the reveal: a lit jamb on one side, a shadowed one on the other, recessed in height
+    for (const [ctx, s] of [[g, '#d9d1c2'], [h, ht(96)]] as const) {
       ctx.fillStyle = s
-      ctx.beginPath()
-      if (arch) {
-        ctx.moveTo(x, y + h)
-        ctx.lineTo(x, y + w / 2)
-        ctx.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0)
-        ctx.lineTo(x + w, y + h)
-        ctx.closePath()
-      } else ctx.rect(x, y, w, h)
+      path(ctx, x - 3, y - 3, w + 6, hh + 3, arch)
       ctx.fill()
     }
-    // what's behind the glass: a curtain or a half-drawn blind
+    const grd = g.createLinearGradient(0, y, 0, y + hh)
+    grd.addColorStop(0, '#4a5d6a')
+    grd.addColorStop(0.45, '#25313a')
+    grd.addColorStop(1, '#10161b')
+    for (const [ctx, s] of [[g, grd], [k, ro(0.08)], [h, ht(52)]] as const) {
+      ctx.fillStyle = s
+      path(ctx, x, y, w, hh, arch)
+      ctx.fill()
+    }
+    // a faint sky reflection streak across the pane
+    g.fillStyle = 'rgba(190,205,215,0.10)'
+    g.beginPath()
+    g.moveTo(x, y + hh * 0.55)
+    g.lineTo(x + w * 0.55, y)
+    g.lineTo(x + w * 0.8, y)
+    g.lineTo(x, y + hh * 0.85)
+    g.closePath()
+    g.fill()
+    // what's behind the glass: a curtain, a half-drawn blind, or a plant on the sill
     const room = r()
-    if (room < 0.35) box(x + (r() < 0.5 ? 0 : w * 0.62), y + h * 0.15, w * 0.38, h * 0.85, 'rgba(226,216,198,0.85)', 0.85)
-    else if (room < 0.5) box(x, y + (arch ? w / 2 : 0), w, h * (0.2 + r() * 0.5), 'rgba(214,206,190,0.9)', 0.8)
-    // soffit shadow inside the reveal
-    shade(x, y + (arch ? w / 2 : 0), w, 7, 0.4)
+    if (room < 0.35) box(x + (r() < 0.5 ? 0 : w * 0.62), y + hh * 0.15, w * 0.38, hh * 0.85, 'rgba(226,216,198,0.85)', 0.85)
+    else if (room < 0.5) box(x, y + (arch ? w / 2 : 0), w, hh * (0.2 + r() * 0.5), 'rgba(214,206,190,0.9)', 0.8)
+    else if (room < 0.58) {
+      g.fillStyle = 'rgba(70,96,58,0.85)'
+      g.beginPath()
+      g.ellipse(x + w * 0.5, y + hh - 10, w * 0.3, 10, 0, Math.PI, 0)
+      g.fill()
+    }
+    // soffit shadow inside the reveal and the shadowed jamb
+    shade(x, y + (arch ? w / 2 : 0), w, 7, 0.45)
+    shade(x, y, 4, hh, 0.3)
   }
-  const frame = (x: number, y: number, w: number, h: number) => {
-    line(x + w / 2, y + 4, x + w / 2, y + h, '#ece7dc', 0.7, 3)
-    line(x, y + h * 0.32, x + w, y + h * 0.32, '#ece7dc', 0.7, 2)
+  const frame = (x: number, y: number, w: number, hh: number) => {
+    line(x + w / 2, y + 4, x + w / 2, y + hh, '#ece7dc', 0.7, 3, 88)
+    line(x, y + hh * 0.32, x + w, y + hh * 0.32, '#ece7dc', 0.7, 2, 88)
+    line(x + 1, y, x + 1, y + hh, '#ece7dc', 0.7, 2, 88)
+    line(x + w - 1, y, x + w - 1, y + hh, '#ece7dc', 0.7, 2, 88)
   }
   const sill = (x: number, y: number, w: number) => {
-    box(x - 7, y, w + 14, 5, '#f4f0e8', 0.85)
-    shade(x - 7, y + 5, w + 14, 5, 0.22)
-    g.fillStyle = 'rgba(90,80,66,0.06)' // rain streaks under the sill
-    for (let s = 0; s < 4; s++) g.fillRect(x + r() * w, y + 10, 2 + r() * 3, 30 + r() * 60)
+    box(x - 7, y, w + 14, 5, '#f4f0e8', 0.85, 214)
+    box(x - 7, y, w + 14, 1.5, '#fffdf8', 0.85)
+    shade(x - 7, y + 5, w + 14, 6, 0.26)
+    g.fillStyle = 'rgba(90,80,66,0.07)' // rain streaks under the sill
+    for (let s = 0; s < 4; s++) g.fillRect(x + r() * w, y + 11, 2 + r() * 3, 30 + r() * 60)
   }
-  const shutters = (x: number, y: number, w: number, h: number, col: string, open: boolean) => {
+  const shutters = (x: number, y: number, w: number, hh: number, col: string, open: boolean) => {
     const sw = open ? w * 0.48 : w / 2
     const at = open ? [x - sw - 3, x + w + 3] : [x, x + w / 2]
     for (const sx of at) {
-      box(sx, y, sw, h, col, 0.6)
-      g.fillStyle = 'rgba(0,0,0,0.22)'
-      for (let ly = y + 4; ly < y + h - 2; ly += 5) g.fillRect(sx + 2, ly, sw - 4, 1.5)
-      shade(sx + sw - 2, y, 2, h, 0.25)
+      box(sx, y, sw, hh, col, 0.6, 172)
+      // stile and rails, then louvres: each slat has a lit top edge and a dark underside
+      box(sx, y, sw, 3, col, 0.6, 180)
+      box(sx, y + hh - 3, sw, 3, col, 0.6, 180)
+      box(sx, y + hh * 0.5 - 1.5, sw, 3, col, 0.6, 180)
+      for (let ly = y + 5; ly < y + hh - 4; ly += 4.5) {
+        g.fillStyle = 'rgba(255,255,255,0.13)'
+        g.fillRect(sx + 2, ly, sw - 4, 1)
+        g.fillStyle = 'rgba(0,0,0,0.26)'
+        g.fillRect(sx + 2, ly + 2, sw - 4, 1.5)
+        lift(sx + 2, ly + 2, sw - 4, 1.5, 150)
+      }
+      shade(sx + sw - 2, y, 2, hh, 0.25)
+      // hinges and a stay on open shutters
+      if (open) for (const hy of [y + hh * 0.15, y + hh * 0.82]) box(sx + (sx < x ? sw - 3 : 0), hy, 3, 3, '#2a2a26', 0.4, 190)
     }
   }
-  const ironRail = (x: number, y: number, w: number, h: number) => {
-    line(x, y, x + w, y, '#24241f', 0.45, 3)
-    for (let bx = x + 3; bx < x + w; bx += 6) line(bx, y, bx, y + h, '#2d2d28', 0.45, 1.5)
-    line(x, y + h * 0.5, x + w, y + h * 0.5, '#2d2d28', 0.45, 1.2)
+  const ironRail = (x: number, y: number, w: number, hh: number) => {
+    line(x, y, x + w, y, '#24241f', 0.45, 3, 205)
+    for (let bx = x + 3; bx < x + w; bx += 6) line(bx, y, bx, y + hh, '#2d2d28', 0.45, 1.5, 200)
+    line(x, y + hh * 0.5, x + w, y + hh * 0.5, '#2d2d28', 0.45, 1.2, 200)
+    // scrolls along the bottom rail
+    g.strokeStyle = '#2d2d28'
+    g.lineWidth = 1.2
+    for (let bx = x + 6; bx < x + w - 6; bx += 12) {
+      g.beginPath()
+      g.arc(bx, y + hh * 0.75, 3, 0, Math.PI * 2)
+      g.stroke()
+    }
+  }
+  /** Stone console under a balcony slab. */
+  const bracket = (x: number, y: number) => {
+    for (const [ctx, s] of [[g, '#eee9de'], [h, ht(196)]] as const) {
+      ctx.fillStyle = s
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x + 7, y)
+      ctx.lineTo(x + 5, y + 12)
+      ctx.lineTo(x + 2, y + 12)
+      ctx.closePath()
+      ctx.fill()
+    }
+    shade(x + 5, y, 3, 13, 0.25)
+  }
+  /** Terracotta pots of geraniums along a balcony. */
+  const flowers = (x: number, y: number, w: number) => {
+    for (let px = x + 4; px < x + w - 6; px += 10 + r() * 6) {
+      box(px, y - 7, 7, 7, '#a65a3a', 0.85, 200)
+      const red = pick(['#c8312d', '#d9484a', '#e06a7a', '#b8262f'])
+      for (let n = 0; n < 6; n++) {
+        g.fillStyle = n < 3 ? '#4f7340' : red
+        g.beginPath()
+        g.arc(px + 3.5 + (r() - 0.5) * 9, y - 9 - r() * 6, 2 + r() * 1.5, 0, Math.PI * 2)
+        g.fill()
+      }
+      lift(px - 1, y - 16, 9, 9, 190)
+    }
+  }
+  /** A cornice with dentils: a projecting band, a row of small blocks and the shadow it throws. */
+  const cornice = (x: number, y: number, w: number, deep: boolean) => {
+    box(x, y, w, deep ? 9 : 6, '#f6f1e6', 0.9, 225)
+    box(x, y, w, 1.5, '#fffdf8', 0.9)
+    if (deep) for (let dx = x + 2; dx < x + w; dx += 7) box(dx, y + 9, 4, 4, '#efe9dc', 0.9, 205)
+    shade(x, y + (deep ? 13 : 6), w, deep ? 7 : 5, 0.22)
   }
   const AWNINGS = ['#b8322a', '#2f5d3a', '#22324f', '#c08a2e', '#6b2d3d', '#3e6b78']
+  // plaster grain tiles: warm grey specks on white for colour, a faint matching bump for height
+  const grain = (() => {
+    const N = 256
+    const [col, cg] = canvas(N, N)
+    const [hgt, hg] = canvas(N, N)
+    const ci = cg.createImageData(N, N), hi = hg.createImageData(N, N)
+    const blob = res === 2 ? 2 : 1 // keep the specks about the same size in metres
+    for (let y = 0; y < N; y += blob)
+      for (let x = 0; x < N; x += blob) {
+        const speck = r() < 0.14
+        const t = speck ? 226 + Math.floor(r() * 29) : 255
+        const hv = speck ? 125 + Math.floor(r() * 7) : 128
+        for (let yy = y; yy < y + blob; yy++)
+          for (let xx = x; xx < x + blob; xx++) {
+            const i = (yy * N + xx) * 4
+            ci.data[i] = ci.data[i + 1] = t
+            ci.data[i + 2] = t - (speck ? 2 : 0)
+            ci.data[i + 3] = 255
+            hi.data[i] = hi.data[i + 1] = hi.data[i + 2] = hv
+            hi.data[i + 3] = 255
+          }
+      }
+    cg.putImageData(ci, 0, 0)
+    hg.putImageData(hi, 0, 0)
+    return { col, hgt }
+  })()
 
   for (let v = 0; v < 4; v++) {
     const ox = (v % 2) * S
     const oy = Math.floor(v / 2) * S
-    // plaster with grain and soft mottling
-    box(ox, oy, S, S, '#ffffff', 0.92)
-    for (let n = 0; n < 7000; n++) {
-      const t = 226 + Math.floor(r() * 29)
-      g.fillStyle = `rgb(${t},${t},${t - 2})`
-      g.fillRect(ox + r() * S, oy + r() * S, 2, 2)
+    // plaster with grain, soft mottling and a little height noise (trowel marks)
+    box(ox, oy, S, S, '#ffffff', 0.92, 128)
+    // grain: one pre-made noise tile repeated in device pixels (far cheaper than thousands of dots)
+    for (const [ctx, pat] of [[g, grain.col], [h, grain.hgt]] as const) {
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.fillStyle = ctx.createPattern(pat, 'repeat')!
+      ctx.fillRect(ox * res, oy * res, S * res, S * res)
+      ctx.restore()
     }
     for (let n = 0; n < 18; n++) {
       const x = ox + r() * S
@@ -131,49 +261,58 @@ export function facadeAtlas() {
     for (let fl = 0; fl < 3; fl++) {
       const y = oy + fl * 128
       // string course / cornice at the floor line, with the shadow it throws
-      if (v === 1) {
-        box(ox, y + 120, S, 8, '#f3eee4', 0.9)
-        shade(ox, y + 128, S, 6, 0.18)
-      } else if (v === 3) {
-        box(ox, y + 122, S, 6, '#f7f3ea', 0.9)
-        shade(ox, y + 128, S, 4, 0.16)
-      } else {
-        shade(ox, y + 124, S, 3, 0.12)
-      }
+      if (v === 1) cornice(ox, y + 115, S, true)
+      else if (v === 3) cornice(ox, y + 121, S, false)
+      else shade(ox, y + 124, S, 3, 0.12)
       for (let b = 0; b < 4; b++) {
         const bx = ox + b * 128
         if (v === 3) {
           // pilasters between bays
-          box(bx, y, 12, 128, '#f8f5ee', 0.9)
-          shade(bx + 12, y, 4, 128, 0.14)
+          box(bx, y, 12, 128, '#f8f5ee', 0.9, 168)
+          shade(bx + 12, y, 4, 128, 0.16)
         }
         if (v === 2) {
-          // wide window with a roller blind, slab balcony with a steel rail
+          // wide window with a roller blind, slab balcony with a steel rail, now and then an AC unit
           const x = bx + 18
           const wy = y + 24
           const w = 92
-          const h = 74
-          shade(x - 3, wy - 3, w + 6, h + 6, 0.3)
-          glass(x, wy, w, h)
-          box(x, wy, w, h * (0.15 + r() * 0.6), r() < 0.5 ? '#d9d3c4' : '#c7bfae', 0.75)
-          line(x + w / 2, wy, x + w / 2, wy + h, '#e4e0d6', 0.6, 3)
-          box(bx, y + 98, 128, 8, '#f2efe8', 0.85)
-          shade(bx, y + 106, 128, 6, 0.25)
-          line(bx, y + 76, bx + 128, y + 76, '#5c6166', 0.4, 2)
-          for (let px = bx + 4; px < bx + 128; px += 16) line(px, y + 76, px, y + 98, '#5c6166', 0.4, 1.5)
+          const hh = 74
+          shade(x - 3, wy - 3, w + 6, hh + 6, 0.3)
+          glass(x, wy, w, hh)
+          const blind = hh * (0.15 + r() * 0.6)
+          box(x, wy, w, blind, r() < 0.5 ? '#d9d3c4' : '#c7bfae', 0.75, 70)
+          for (let ly = wy + 4; ly < wy + blind; ly += 4) shade(x, ly, w, 1, 0.12)
+          line(x + w / 2, wy, x + w / 2, wy + hh, '#e4e0d6', 0.6, 3, 88)
+          box(bx, y + 98, 128, 8, '#f2efe8', 0.85, 232)
+          shade(bx, y + 106, 128, 7, 0.28)
+          line(bx, y + 76, bx + 128, y + 76, '#5c6166', 0.4, 2, 210)
+          for (let px = bx + 4; px < bx + 128; px += 16) line(px, y + 76, px, y + 98, '#5c6166', 0.4, 1.5, 205)
+          if (r() < 0.3) {
+            box(bx + 104, y + 85, 14, 11, '#b9b8b0', 0.7, 210)
+            for (let gy = y + 87; gy < y + 95; gy += 2.5) shade(bx + 106, gy, 10, 1, 0.35)
+          }
+          if (r() < 0.25) flowers(bx + 8, y + 98, 60)
           continue
         }
         const w = v === 1 ? 46 : 50
-        const h = v === 1 ? 88 : 84
+        const hh = v === 1 ? 88 : 84
         const x = bx + (128 - w) / 2 + (v === 3 ? 6 : 0)
         const wy = y + 22
-        shade(x - 4, wy - 4, w + 8, h + 8, 0.28)
-        box(x - 4, wy - 4, w + 8, 4, '#f7f4ec', 0.8)
-        glass(x, wy, w, h, v === 1)
-        frame(x, wy + (v === 1 ? w / 2 : 0), w, h - (v === 1 ? w / 2 : 0))
+        // moulded surround
+        shade(x - 6, wy - 6, w + 12, hh + 10, 0.12)
+        box(x - 6, wy - 6, w + 12, 5, '#f7f4ec', 0.8, 190)
+        lift(x - 6, wy - 6, 3, hh + 6, 176)
+        lift(x + w + 3, wy - 6, 3, hh + 6, 176)
+        glass(x, wy, w, hh, v === 1)
+        frame(x, wy + (v === 1 ? w / 2 : 0), w, hh - (v === 1 ? w / 2 : 0))
+        if (v === 1) {
+          // keystone over the arch
+          box(x + w / 2 - 5, wy - 10, 10, 13, '#f6f1e6', 0.9, 222)
+          shade(x + w / 2 - 5, wy + 3, 10, 3, 0.25)
+        }
         if (v === 3) {
           // pediment over the window
-          for (const [ctx, s] of [[g, '#f8f5ee'], [k, ro(0.9)]] as const) {
+          for (const [ctx, s] of [[g, '#f8f5ee'], [k, ro(0.9)], [h, ht(215)]] as const) {
             ctx.fillStyle = s
             ctx.beginPath()
             ctx.moveTo(x - 10, wy - 6)
@@ -182,53 +321,80 @@ export function facadeAtlas() {
             ctx.closePath()
             ctx.fill()
           }
-          shade(x - 10, wy - 6, w + 20, 4, 0.22)
+          shade(x - 10, wy - 6, w + 20, 4, 0.24)
         }
-        if (v !== 1 || r() < 0.6) shutters(x, wy, w, h, shutterCol, r() < 0.6)
-        sill(x, wy + h, w)
+        if (v !== 1 || r() < 0.6) shutters(x, wy, w, hh, shutterCol, r() < 0.6)
+        sill(x, wy + hh, w)
         const balcony = v === 0 ? r() < 0.7 : v === 1 ? false : r() < 0.25
         if (balcony) {
-          box(x - 12, wy + h - 2, w + 24, 6, '#ece8df', 0.85)
-          shade(x - 12, wy + h + 4, w + 24, 6, 0.3)
-          ironRail(x - 10, wy + h - 26, w + 20, 24)
+          box(x - 12, wy + hh - 2, w + 24, 6, '#ece8df', 0.85, 226)
+          shade(x - 12, wy + hh + 4, w + 24, 6, 0.32)
+          bracket(x - 9, wy + hh + 4)
+          bracket(x + w + 2, wy + hh + 4)
+          ironRail(x - 10, wy + hh - 26, w + 20, 24)
+          if (r() < 0.45) flowers(x - 10, wy + hh - 2, w + 20)
         }
       }
       if (v === 1 && fl === 2) {
-        // piano nobile: one continuous wrought-iron balcony
-        box(ox, y + 104, S, 7, '#efebe2', 0.85)
-        shade(ox, y + 111, S, 7, 0.3)
+        // piano nobile: one continuous wrought-iron balcony on consoles
+        box(ox, y + 104, S, 7, '#efebe2', 0.85, 228)
+        shade(ox, y + 111, S, 7, 0.32)
+        for (let bx = ox + 10; bx < ox + S; bx += 64) bracket(bx, y + 111)
         ironRail(ox, y + 80, S, 24)
       }
+    }
+    // a drainpipe down one edge of the Riviera and Italianate tiles
+    if (v === 0 || v === 3) {
+      const px = ox + (v === 0 ? 4 : 506)
+      line(px, oy, px, oy + 498, '#b9ab98', 0.6, 4, 196)
+      for (let cy = oy + 20; cy < oy + 498; cy += 64) box(px - 3, cy, 6, 3, '#9d907e', 0.6, 205)
+      shade(px + 2, oy, 2, 498, 0.18)
     }
 
     // ground floor: canvas row 3
     const y = oy + 384
-    box(ox, y + 114, S, 14, '#cbc3b5', 0.92) // stone plinth
+    box(ox, y + 114, S, 14, '#cbc3b5', 0.92, 150) // stone plinth
     shade(ox, y + 112, S, 2, 0.2)
-    if (v === 1) for (let gy = y + 8; gy < y + 112; gy += 16) shade(ox, gy, S, 2, 0.16) // rusticated stone
+    if (v === 1)
+      for (let gy = y + 8; gy < y + 112; gy += 16) {
+        shade(ox, gy, S, 2, 0.18) // rusticated stone
+        lift(ox, gy, S, 2, 92)
+        for (let jx = ox + ((gy / 16) % 2 ? 0 : 32); jx < ox + S; jx += 64) {
+          shade(jx, gy, 2, 16, 0.12)
+          lift(jx, gy, 2, 16, 100)
+        }
+      }
     if (v === 0 || v === 3) {
-      // two shops / cafés, each with a striped awning
+      // two shops / cafés, each with a striped scalloped awning
       for (let s = 0; s < 2; s++) {
         const sx = ox + s * 256 + (v === 3 ? 30 : 18)
         const sw = v === 3 ? 196 : 220
         const post = v === 3 ? '#2f4a3a' : '#e8e2d6'
         shade(sx - 4, y + 36, sw + 8, 80, 0.3)
         glass(sx, y + 40, sw, 74)
-        box(sx + sw * 0.42, y + 46, sw * 0.16, 68, '#20282d', 0.3) // door
-        for (let p = 0; p < 6; p++)
-          box(sx + 8 + r() * (sw - 30), y + 80 + r() * 18, 8 + r() * 14, 6 + r() * 12, pick(['#d9c9a8', '#a8463a', '#e8e2d4', '#5b6c74', '#c9a24a']), 0.7)
-        line(sx, y + 40, sx, y + 114, post, 0.6, 5)
-        line(sx + sw, y + 40, sx + sw, y + 114, post, 0.6, 5)
+        box(sx + sw * 0.42, y + 46, sw * 0.16, 68, '#20282d', 0.3, 60) // door
+        box(sx + sw * 0.42 + sw * 0.13, y + 78, 2, 8, '#c9b37a', 0.3, 120) // handle
+        // window display: shelves of goods
+        for (let p = 0; p < 9; p++)
+          box(sx + 8 + r() * (sw * 0.4 - 16), y + 74 + r() * 26, 6 + r() * 12, 6 + r() * 12, pick(['#d9c9a8', '#a8463a', '#e8e2d4', '#5b6c74', '#c9a24a', '#7d8a5a']), 0.7)
+        for (let p = 0; p < 9; p++)
+          box(sx + sw * 0.6 + r() * (sw * 0.4 - 16), y + 74 + r() * 26, 6 + r() * 12, 6 + r() * 12, pick(['#d9c9a8', '#a8463a', '#e8e2d4', '#5b6c74', '#c9a24a', '#7d8a5a']), 0.7)
+        line(sx, y + 40, sx, y + 114, post, 0.6, 5, 170)
+        line(sx + sw, y + 40, sx + sw, y + 114, post, 0.6, 5, 170)
         const col = pick(AWNINGS)
-        for (let st = 0; st < sw + 16; st += 16) box(sx - 8 + st, y + 14, 8, 26, col, 0.85)
-        for (let st = 8; st < sw + 16; st += 16) box(sx - 8 + st, y + 14, 8, 26, '#f1ece2', 0.85)
+        for (let st = 0; st < sw + 16; st += 16) box(sx - 8 + st, y + 14, 8, 26, col, 0.85, 236)
+        for (let st = 8; st < sw + 16; st += 16) box(sx - 8 + st, y + 14, 8, 26, '#f1ece2', 0.85, 236)
+        // the awning slopes down toward the street: lighter at the top fold
+        g.fillStyle = 'rgba(255,255,255,0.12)'
+        g.fillRect(sx - 8, y + 14, sw + 16, 5)
         g.fillStyle = col
         for (let st = 0; st < sw + 16; st += 12) {
           g.beginPath()
           g.arc(sx - 2 + st, y + 40, 6, 0, Math.PI)
           g.fill()
+          lift(sx - 8 + st, y + 40, 12, 6, 220)
         }
-        shade(sx - 8, y + 40, sw + 16, 10, 0.32) // awning shadow
+        shade(sx - 8, y + 46, sw + 16, 12, 0.34) // awning shadow
       }
     } else if (v === 1) {
       // four arched openings with keystones
@@ -236,15 +402,21 @@ export function facadeAtlas() {
         const x = ox + b * 128 + 22
         shade(x - 5, y + 18, 94, 96, 0.3)
         glass(x, y + 22, 84, 92, true)
-        box(x + 36, y + 14, 12, 14, '#f6f1e6', 0.9)
+        box(x + 36, y + 12, 12, 16, '#f6f1e6', 0.9, 222)
+        // lantern bracket between arches
+        if (b > 0) {
+          box(x - 23, y + 30, 6, 14, '#26261f', 0.4, 200)
+          box(x - 25, y + 26, 10, 5, '#26261f', 0.4, 205)
+          box(x - 23, y + 31, 6, 9, 'rgba(255,214,150,0.85)', 0.3)
+        }
       }
     } else {
       // continuous shopfront with a fascia band (abstract lettering, no real names)
-      box(ox, y + 16, S, 22, '#2b3236', 0.5)
-      for (let s = 0; s < 3; s++) box(ox + 30 + s * 170 + r() * 30, y + 22, 60 + r() * 50, 10, '#e9e4d6', 0.6)
+      box(ox, y + 16, S, 22, '#2b3236', 0.5, 200)
+      for (let s = 0; s < 3; s++) box(ox + 30 + s * 170 + r() * 30, y + 22, 60 + r() * 50, 10, '#e9e4d6', 0.6, 210)
       shade(ox, y + 38, S, 6, 0.3)
       glass(ox + 6, y + 44, S - 12, 70)
-      for (let m = 0; m <= 4; m++) line(ox + 6 + m * 125, y + 44, ox + 6 + m * 125, y + 114, '#9aa1a6', 0.35, 4)
+      for (let m = 0; m <= 4; m++) line(ox + 6 + m * 125, y + 44, ox + 6 + m * 125, y + 114, '#9aa1a6', 0.35, 4, 170)
     }
   }
   const map = new THREE.CanvasTexture(c)
@@ -252,7 +424,38 @@ export function facadeAtlas() {
   map.anisotropy = 8
   const gloss = new THREE.CanvasTexture(gc)
   gloss.anisotropy = 8
-  return { map, gloss }
+  const normal = new THREE.CanvasTexture(heightToNormal(hc, 3.2 / res))
+  normal.anisotropy = 8
+  return { map, gloss, normal }
+}
+
+/** Tangent-space normal map (OpenGL convention, +y up the canvas) from a greyscale height canvas. */
+function heightToNormal(src: HTMLCanvasElement, strength: number) {
+  const w = src.width, hgt = src.height
+  const sd = src.getContext('2d')!.getImageData(0, 0, w, hgt).data
+  // red channel only, as one byte per pixel
+  const hm = new Uint8Array(w * hgt)
+  for (let i = 0, j = 0; i < hm.length; i++, j += 4) hm[i] = sd[j]
+  const [out, o] = canvas(w, hgt)
+  const img = o.createImageData(w, hgt)
+  const d = img.data
+  const k = (strength * 4) / 255
+  for (let y = 0; y < hgt; y++) {
+    const up = (y > 0 ? y - 1 : y) * w, dn = (y < hgt - 1 ? y + 1 : y) * w, row = y * w
+    for (let x = 0; x < w; x++) {
+      const l = x > 0 ? x - 1 : x, r = x < w - 1 ? x + 1 : x
+      const dx = (hm[row + r] - hm[row + l]) * k
+      const dy = (hm[up + x] - hm[dn + x]) * k
+      const inv = 127.5 / Math.sqrt(dx * dx + dy * dy + 1)
+      const i = (row + x) << 2
+      d[i] = 127.5 - dx * inv
+      d[i + 1] = 127.5 - dy * inv
+      d[i + 2] = 127.5 + inv
+      d[i + 3] = 255
+    }
+  }
+  o.putImageData(img, 0, 0)
+  return out
 }
 
 /**
@@ -731,6 +934,15 @@ float glassK = 0.0;
         `#include <emissivemap_fragment>
 #ifdef USE_ROUGHNESSMAP
   totalEmissiveRadiance += windowGlow(vRoughnessMapUv, vec2(4.0, 4.0), glassK, vVar * 13.0);
+#endif`,
+      )
+      // the relief normal map lives in the same atlas, so it is read through facadeUv too
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#ifdef USE_NORMALMAP_TANGENTSPACE
+  vec3 mapN = textureGrad(normalMap, facadeUv(vNormalMapUv), dFdx(vNormalMapUv) * 0.5, dFdy(vNormalMapUv) * 0.5).xyz * 2.0 - 1.0;
+  mapN.xy *= normalScale;
+  normal = normalize(tbn * mapN);
 #endif`,
       )
   }
