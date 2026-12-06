@@ -49,7 +49,11 @@ const fragmentShader = /* glsl */ `
     b = smoothstep(0.1, 0.12, b);
     vec3 color = mix(vec3(0.2, 0.4, 0.45), vec3(1.0, 1.4, 1.3), b);
     color += vec3(mask);
-    color *= hash(pixel / uResolution.y * 200.0 + 1000.0*hash(vec2(frame * 0.3))) * 4.0;
+    // per-pixel grain from an exact integer hash: the sin() hash above, fed coordinates in the hundreds of
+    // thousands, runs out of float precision (badly on phone GPUs) and the grain lined up into diagonal stripes
+    uvec2 gq = uvec2(ivec2(pixel)) * uvec2(1597334673u, 3812015801u);
+    uint gn = (gq.x ^ gq.y ^ uint(hash(vec2(frame * 0.3)) * 65535.0)) * 1597334673u;
+    color *= float(gn) * (1.0 / 4294967295.0) * 4.0;
     color = clamp(color, 0.0, 1.0);
     gl_FragColor = vec4(color, ${num(CONFIG.alpha)});
   }

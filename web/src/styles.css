@@ -1593,6 +1593,22 @@ canvas {
   text-transform: uppercase;
   text-decoration: none;
   transition: transform 0.15s ease;
+  gap: 0.45em;
+}
+/* phones: the résumé text runs the full width under this fixed button, so it shrinks to a round play icon */
+@media (max-width: 640px) {
+  .play-gp {
+    top: max(12px, env(safe-area-inset-top));
+    right: 12px;
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    font-size: 16px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  }
+  .play-gp-label {
+    display: none;
+  }
 }
 /* the work detail lives in a lower stacking context, so step aside while it is open */
 body:has(.wk-detail) .play-gp {

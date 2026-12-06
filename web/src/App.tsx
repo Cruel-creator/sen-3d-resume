@@ -172,8 +172,11 @@ export default function App() {
         <div className="hero-meta hm-right">Based in Bengaluru</div>
       </motion.div>
 
-      <a className="play-gp" href="#play">
-        ▶ Play Chirag GP
+      <a className="play-gp" href="#play" aria-label="Play Chirag GP">
+        <span aria-hidden="true">▶</span>
+        <span className="play-gp-label" aria-hidden="true">
+          Play Chirag GP
+        </span>
       </a>
 
       {/* 全屏胶片噪点蒙层（multiply 混合） */}

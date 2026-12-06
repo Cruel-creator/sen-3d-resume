@@ -9,7 +9,7 @@ import { tele } from './Drive'
 
 const SEGS = 2400 // quads in the ring
 const STEP = 0.45 // metres between mark points
-const WIDTH = 0.36 // one tyre's footprint
+const WIDTH = 0.42 // one tyre's footprint, a little wider than the tread so the mark reads from the chase cam
 // wheel positions in the car's frame (x right, z forward), F1Car is built in real metres
 const WHEELS = [
   { x: -0.78, z: 1.75, front: true },
@@ -139,10 +139,10 @@ export default function Skids() {
         [wx + sx, y, wz + sz],
         [wx - sx, y, wz - sz],
       ]
-      const a = (w.front ? 0.62 : 0.4) * amt
+      const a = (w.front ? 0.9 : 0.6) * amt
       ;[0, 2, 1, 0, 3, 2].forEach((c, j) => {
         marks.pos.set(P[c], (i * 6 + j) * 3)
-        marks.col.set([0.035, 0.033, 0.03, a], (i * 6 + j) * 4)
+        marks.col.set([0.012, 0.011, 0.01, a], (i * 6 + j) * 4)
       })
       last.set(wx, y, wz)
       wrote = true

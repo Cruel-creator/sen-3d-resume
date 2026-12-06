@@ -198,20 +198,8 @@ function WorkDetail({
               </ReactMarkdown>
             </div>
           ) : (
-            // 无 md：演示详情页支持的组件 —— 介绍文本 + 图片/视频占位 + 跳转按钮
-            <>
-              <p className="wk-detail-desc">{item.desc || data.detailPlaceholder}</p>
-              {!link && (
-                <>
-                  <div className="wk-detail-ph-img" aria-hidden="true">
-                    <span className="wk-detail-ph-img-label">{data.phImageLabel}</span>
-                  </div>
-                  <span className="wk-detail-link is-ph" role="button" aria-disabled="true">
-                    {data.phButtonLabel} <span aria-hidden="true">↗</span>
-                  </span>
-                </>
-              )}
-            </>
+            // no write-up yet: the intro text alone. No grey image box or dead "Live demo" button, which read as broken.
+            <p className="wk-detail-desc">{item.desc || data.detailPlaceholder}</p>
           )}
 
           {link && (

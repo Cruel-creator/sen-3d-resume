@@ -528,6 +528,18 @@ function Post2({
   }
 
   const dofRef = useRef<any>(null)
+  // postprocessing 6.39 copies the scene depth into a "stable" depth texture made with DepthTexture.clone().
+  // In three r169 a clone shares its Source, so both are one GPU texture: the stable texture already holds this
+  // frame's depth, and the per-frame copy only reads and writes the same image (a WebGL error, logged hundreds of
+  // times). Skip that copy while the two share a texture; the depth of field reads exactly what it did before.
+  // Checked every frame because the composer recreates the texture when its passes change.
+  const composerRef = useRef<any>(null)
+  useFrame(() => {
+    const c = composerRef.current
+    const st = c?.depthRenderTarget?.depthTexture
+    if (!st || !c.depthTexture || st.source !== c.depthTexture.source) return
+    for (const p of c.passes) if (p.needsDepthBlit) p.needsDepthBlit = false
+  })
   useFrame(() => {
     const e = dofRef.current
     if (!e) return
@@ -550,7 +562,7 @@ function Post2({
   })
 
   return (
-    <EffectComposer multisampling={0} stencilBuffer={false} depthBuffer>
+    <EffectComposer ref={composerRef} multisampling={0} stencilBuffer={false} depthBuffer>
       {(post.dof ? (
         <DepthOfField
           ref={dofRef}
