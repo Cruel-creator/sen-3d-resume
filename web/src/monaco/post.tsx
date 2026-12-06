@@ -2,7 +2,7 @@
 // a warm Riviera grade and a vignette. Ambient occlusion only on the high tier.
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Bloom, EffectComposer, N8AO, ToneMapping, Vignette } from '@react-three/postprocessing'
+import { Bloom, EffectComposer, FXAA, N8AO, ToneMapping, Vignette } from '@react-three/postprocessing'
 import { BlendFunction, Effect, ToneMappingMode, type EffectComposer as ComposerImpl } from 'postprocessing'
 import * as THREE from 'three'
 import type { Tier } from './quality'
@@ -72,6 +72,9 @@ export default function Post({ tier }: { tier: Tier }) {
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       <primitive object={grade} />
       <Vignette offset={0.32} darkness={0.42} />
+      {/* weak GPUs have no MSAA and often run below native resolution, so every rail, kerb and roof edge was a
+          hard staircase: one FXAA pass at the end smooths them for a fraction of the cost of multisampling */}
+      {high ? <></> : <FXAA />}
     </EffectComposer>
   )
 }

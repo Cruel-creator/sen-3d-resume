@@ -842,7 +842,8 @@ export function addDetailMap(mat: THREE.MeshStandardMaterial, detail: THREE.Text
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvDetailUv = uv * detailXf;')
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vDetailUv;\nuniform sampler2D detailMap;')
-      .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb *= clamp(dot(texture2D(detailMap, vDetailUv).rgb, vec3(0.2126, 0.7152, 0.0722)) * ${gain.toFixed(3)}, 0.35, 2.2);`)
+      // at 60% strength: full strength turned the low sun's light on the road into a blotchy hammered-metal look
+      .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb *= mix(1.0, clamp(dot(texture2D(detailMap, vDetailUv).rgb, vec3(0.2126, 0.7152, 0.0722)) * ${gain.toFixed(3)}, 0.35, 2.2), 0.6);`)
   }
   mat.customProgramCacheKey = () => `detail${gain}`
 }

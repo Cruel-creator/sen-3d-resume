@@ -312,7 +312,9 @@ export default function World({ m }: { m: Monaco }) {
       green: new THREE.MeshStandardMaterial({ color: '#6c8c45', roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
       pools: new THREE.MeshStandardMaterial({ color: '#3fc2dc', roughness: 0.1, emissive: '#0d4f5c', polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
       piers: new THREE.MeshStandardMaterial({ color: '#cdc4b2', roughness: 0.9 }),
-      asphalt: new THREE.MeshStandardMaterial({ map: asphalt.map, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.4, 0.4), roughnessMap: photoTexture('asphalt_track_rough_512.jpg', ROAD_TILE), vertexColors: true, color: '#dedcd8', roughness: 0.74, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+      // no roughness map: its glossy specks caught the low sun as lumps of hammered metal; asphalt is evenly matte,
+      // with the polished racing line coming from addRoadWear
+      asphalt: new THREE.MeshStandardMaterial({ map: asphalt.map, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.2, 0.2), vertexColors: true, color: '#dedcd8', roughness: 0.72, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
       kerb: new THREE.MeshStandardMaterial({ map: kerb, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }),
       rail: new THREE.MeshStandardMaterial({ color: '#c3c6cb', metalness: 0.85, roughness: 0.42, normalMap: photoTexture('painted_metal_shutter_nor_gl_512.jpg', [6, 1]), normalScale: new THREE.Vector2(0.35, 0.35), side: THREE.DoubleSide }),
       board: new THREE.MeshStandardMaterial({ map: board, roughness: 0.6, side: THREE.DoubleSide }),
