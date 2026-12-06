@@ -214,6 +214,18 @@ function build() {
   sq.connect(sqA).connect(squeal)
   sq.connect(sqB).connect(gain(0.6)).connect(squeal)
   squeal.connect(master)
+  // harbour: water slapping the quays (low noise breathing slowly in and out) and a gull now and then
+  const harbour = gain(0)
+  const lapAmp = gain(0.55)
+  osc('sine', 0.21).connect(gain(0.4)).connect(lapAmp.gain)
+  noise().connect(filter('lowpass', 380, 0.9)).connect(lapAmp)
+  noise().connect(filter('bandpass', 1100, 0.7)).connect(gain(0.12)).connect(lapAmp)
+  lapAmp.connect(harbour)
+  const gull = osc('sine', 1500)
+  osc('sine', 31).connect(gain(55)).connect(gull.frequency)
+  const gullG = gain(0)
+  gull.connect(filter('bandpass', 1600, 1.1)).connect(gullG).connect(harbour)
+  harbour.connect(master)
   const scrape = gain(0)
   const grind = gain(0.6)
   osc('sawtooth', 37).connect(gain(0.4)).connect(grind.gain)
@@ -221,7 +233,7 @@ function build() {
 
   return {
     ctx, master, fire, crank, harm, tone, body, cut, engine, synth, lo, hi, rec, born: now, whine, whineG, send,
-    road, wind, kerbDepth, crowd, pop, clack, thud, squeal, sqA, sqB, scrape,
+    road, wind, kerbDepth, crowd, pop, clack, thud, squeal, sqA, sqB, scrape, harbour, gull, gullG,
   }
 }
 
@@ -244,7 +256,7 @@ export default function Sound({ cam }: { cam: CamMode }) {
   const phase = useGame((g) => g.phase)
   const enabled = useSound()
   const g = useRef<Graph | null>(null)
-  const st = useRef({ load: 0, rpm: 0.3, swell: 0, cheer: 0, t: 0, gear: 1, popUntil: 0, nextPop: 0 })
+  const st = useRef({ load: 0, rpm: 0.3, swell: 0, cheer: 0, t: 0, gear: 1, popUntil: 0, nextPop: 0, nextGull: 0 })
 
   // the race start is a user gesture, so the context may start then
   useEffect(() => {
@@ -374,7 +386,8 @@ export default function Sound({ cam }: { cam: CamMode }) {
     set(a.wind.gain, 0.05 * sp * sp * (cam === 'onboard' ? 1.4 : 0.8) * (1 - 0.6 * tun), 0.1)
     set(a.kerbDepth.gain, 0.35 * tele.kerb * camG, 0.03)
     // tyres: a squeal that rises as the car leans on them, wandering in pitch so it never sounds like a tone
-    const sq = Math.max(0, (tele.slip - 0.6) / 0.4) * Math.min(1, tele.kmh / 40)
+    // (locking the brakes howls too)
+    const sq = Math.max(Math.max(0, (tele.slip - 0.6) / 0.4) * Math.min(1, tele.kmh / 40), tele.lock * 0.9)
     set(a.squeal.gain, 0.09 * sq * sq * camG, 0.06)
     set(a.sqA.frequency, 1150 + 260 * Math.sin(s.t * 3.1) + 300 * tele.slip, 0.08)
     set(a.sqB.frequency, 1800 + 330 * Math.sin(s.t * 2.3 + 1), 0.08)
@@ -389,6 +402,21 @@ export default function Sound({ cam }: { cam: CamMode }) {
     s.cheer = Math.max(0, s.cheer - dt * 0.09)
     const wobble = 0.85 + 0.15 * Math.sin(s.t * 0.7) * Math.sin(s.t * 1.9 + 1)
     set(a.crowd.gain, (0.015 + 0.16 * s.swell + 0.3 * s.cheer) * wobble * (1 - 0.8 * tun), 0.25)
+
+    // the harbour: lapping water along the quays, and gulls calling in twos and threes every few seconds
+    const sea = tele.sea
+    set(a.harbour.gain, 0.07 * sea * (1 - tun), 0.6)
+    if (sea > 0.2 && T > s.nextGull) {
+      s.nextGull = T + 5 + Math.random() * 9
+      const calls = 2 + Math.floor(Math.random() * 3)
+      const top = 1750 + Math.random() * 400
+      for (let c = 0; c < calls; c++) {
+        const t0 = T + c * (0.36 + Math.random() * 0.1)
+        a.gull.frequency.setValueAtTime(top, t0)
+        a.gull.frequency.linearRampToValueAtTime(top * 0.62, t0 + 0.3)
+        env({ g: a.gullG }, t0, 0.45, 0.025, 0.3)
+      }
+    }
   })
 
   return null

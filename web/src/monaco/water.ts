@@ -109,7 +109,13 @@ export const waterUniforms = {
   uShallow: { value: new THREE.Color('#2f8f98') },
   uDeep: { value: new THREE.Color('#0d4a66') },
   uFoam: { value: new THREE.Color('#eef4f2') },
+  /** the city mirrored in the harbour (high tier): a small render from below the water, and its projection */
+  uReflect: { value: null as THREE.Texture | null },
+  uReflMat: { value: new THREE.Matrix4() },
+  uReflOn: { value: 0 },
 }
+
+if (import.meta.env.DEV) (window as any).__water = waterUniforms
 
 /** Patches a standard or physical material into the harbour water. */
 export function patchWater(mat: THREE.MeshStandardMaterial, shore: Shore) {
@@ -129,6 +135,9 @@ uniform float uTime;
 uniform sampler2D uShore;
 uniform vec4 uShoreBox;
 uniform vec3 uShallow, uDeep, uFoam;
+uniform sampler2D uReflect;
+uniform mat4 uReflMat;
+uniform float uReflOn;
 float waterFoam;`,
       )
       .replace(
@@ -154,6 +163,30 @@ float waterFoam;`,
 }`,
       )
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, waterFoam);')
+      // the glitter path: tiny ripples catching the low sun (sharp sparkles) inside a broader warm streak
+      // that runs across the harbour towards it. The sun's direction and colour come from atmosphere.ts.
+      .replace(
+        '#include <opaque_fragment>',
+        `if ( uReflOn > 0.5 ) {
+  // the quays, hulls and hills mirrored in the water, broken up by the ripples, strongest at a glancing angle
+  vec4 rc = uReflMat * vec4( vWXZ.x, 0.0, vWXZ.y, 1.0 );
+  vec2 ruv = rc.xy / rc.w + normal.xy * 0.02;
+  // scaled like the sky reflection it replaces (the environment light runs at about half strength)
+  vec3 refl = texture2D( uReflect, clamp( ruv, 0.001, 0.999 ) ).rgb * 0.55;
+  float fres = 0.04 + 0.96 * pow( 1.0 - max( dot( normal, normalize( vViewPosition ) ), 0.0 ), 5.0 );
+  outgoingLight = mix( outgoingLight, refl, clamp( fres, 0.0, 1.0 ) * 0.7 * ( 1.0 - waterFoam ) );
+}
+#ifdef USE_FOG
+{
+  vec3 gSun = normalize( ( viewMatrix * vec4( hazeSun.xyz, 0.0 ) ).xyz );
+  vec3 gR = reflect( - normalize( vViewPosition ), normal );
+  float gD = max( dot( gR, gSun ), 0.0 );
+  float gUp = smoothstep( -0.03, 0.05, hazeSun.y ) * hazeSun.w;
+  outgoingLight += hazeSunCol.rgb * ( pow( gD, 1400.0 ) * 10.0 + pow( gD, 80.0 ) * 0.3 ) * gUp * ( 1.0 - waterFoam );
+}
+#endif
+#include <opaque_fragment>`,
+      )
   }
   mat.customProgramCacheKey = () => 'harbour-water'
   mat.needsUpdate = true

@@ -854,6 +854,41 @@ export function addDetailMap(mat: THREE.MeshStandardMaterial, detail: THREE.Text
  * mip selection doesn't break at tile seams.
  */
 /** 0 by day, 1 when the evening has fallen: windows light up and street lamps come on (Monaco.tsx drives it). */
+/**
+ * Wear on the circuit asphalt (u across the road, v one per 20 m along it): a rubbered, slightly polished
+ * band where the cars run, drifting from side to side as the line does through the bends, two darker tyre
+ * tracks inside it, and rectangles of newer patched asphalt here and there. Chains onto the material's
+ * existing shader patch.
+ */
+export function addRoadWear(mat: THREE.MeshStandardMaterial) {
+  const prev = mat.onBeforeCompile
+  const prevKey = mat.customProgramCacheKey()
+  mat.onBeforeCompile = (s, r) => {
+    prev.call(mat, s, r)
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+float roadPolish = 0.0;
+{
+  float u = vMapUv.x, v = vMapUv.y;
+  float c = 0.5 + 0.2 * sin(v * 0.31 + 1.7) + 0.08 * sin(v * 0.83);
+  float d = abs(u - c);
+  float band = 1.0 - smoothstep(0.07, 0.3, d);
+  float tracks = 1.0 - smoothstep(0.0, 0.035, abs(d - 0.085));
+  vec2 pc = vec2(u * 2.0, v * 0.35);
+  vec2 cell = floor(pc), f = fract(pc);
+  float ph = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5453);
+  float patchK = step(0.84, ph) * step(0.12, f.x) * step(f.x, 0.88) * step(0.2, f.y) * step(f.y, 0.75);
+  diffuseColor.rgb *= (1.0 - band * 0.15 - tracks * 0.1) * (1.0 - 0.13 * patchK);
+  roadPolish = band * 0.12 + patchK * 0.06;
+}`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = max(0.05, roughnessFactor - roadPolish);')
+  }
+  mat.customProgramCacheKey = () => prevKey + '-wear'
+}
+
 export const night = { value: 0 }
 
 // a share of windows lights up warm as it gets dark, each window on its own (hashed per window cell)
@@ -917,7 +952,17 @@ vec2 facadeUv(vec2 uv) {
         '#include <map_fragment>',
         `#ifdef USE_MAP
   diffuseColor *= textureGrad(map, facadeUv(vMapUv), dFdx(vMapUv) * 0.5, dFdy(vMapUv) * 0.5);
-#endif`,
+#endif
+{
+  // weathering: street dirt splashed up the first metre of wall, faint rain streaks running down from the
+  // sills, and a broad patchiness so no two stretches of the same facade are equally clean
+  float gy = vMapUv.y; // one per four floors
+  float splash = 1.0 - smoothstep(0.0, 0.085, gy);
+  float sx = floor(vMapUv.x * 36.0);
+  float streak = smoothstep(0.72, 1.0, winHash(vec2(sx, floor(gy * 1.5) + vVar))) * (0.55 + 0.45 * sin(gy * 23.0 + sx * 1.7));
+  float blotch = winHash(floor(vMapUv * vec2(1.7, 1.2)) + vVar * 3.1);
+  diffuseColor.rgb *= (1.0 - 0.3 * splash) * (1.0 - 0.09 * streak) * (0.92 + 0.08 * blotch);
+}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',

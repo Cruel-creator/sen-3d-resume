@@ -35,6 +35,10 @@ export const tele = {
   kerb: 0,
   /** 0..1, how hard the tyres are working sideways (squeal near 1) */
   slip: 0,
+  /** 0..1, the wheels locking under hard braking at speed (skid marks, smoke) */
+  lock: 0,
+  /** 0..1, how much open water there is around the car (harbour sounds) */
+  sea: 0,
   /** 0..1, grinding along the Armco (scrape sound, sparks) */
   scrape: 0,
   /** 0..1, set on the frame the car hits the barrier, scaled by speed (thud) */
@@ -104,6 +108,10 @@ export default function Drive({
       kerb: 0,
       adapt: 0,
       jolt: 0,
+      /** smoothed longitudinal and lateral acceleration (m/s^2), for the body's pitch and roll */
+      accel: 0,
+      latA: 0,
+      prevSpeed: 0,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [m],
@@ -248,6 +256,8 @@ export default function Drive({
       s.speed = Math.max(-8, Math.min(VMAX, v + a * dt));
       if (!throttle && !brake && Math.abs(s.speed) < 0.3) s.speed = 0;
       if (!Number.isFinite(s.speed)) s.speed = 0;
+      // full brakes at speed lock the fronts for a moment: rubber on the road and a puff of smoke
+      tele.lock = brake >= 0.9 && v > 14 ? Math.min(1, (v - 14) / 12) : 0;
       // bicycle-model yaw, capped by tyre grip
       const steerAngle = s.steer * STEER_MAX * (1 / (1 + Math.abs(v) / 38));
       let yaw = (s.speed * Math.tan(steerAngle)) / WHEELBASE;
@@ -255,6 +265,7 @@ export default function Drive({
       yaw = Math.max(-cap, Math.min(cap, yaw));
       // lateral load against what the tyres can give: the squeal starts well before the grip runs out
       tele.slip = Math.min(1, Math.abs(s.speed * yaw) / (GRIP * 0.75));
+      s.latA += (s.speed * yaw - s.latA) * Math.min(1, dt * 6);
       s.heading += yaw * dt;
       s.x += Math.sin(s.heading) * s.speed * dt;
       s.z += Math.cos(s.heading) * s.speed * dt;
@@ -303,12 +314,14 @@ export default function Drive({
     g.position.set(s.x, y + 0.06 + Math.sin(s.t * 57) * 0.012 * s.kerb, s.z);
     const pitch =
       -Math.atan(slope) * Math.cos(s.heading - Math.atan2(t.x, t.z));
-    g.rotation.set(
-      pitch,
-      s.heading,
-      -s.steer * Math.min(1, s.speed / 30) * 0.03,
-      "YXZ",
-    );
+    // weight transfer: the nose dips under braking and lifts a touch on the throttle, and the body leans
+    // to the outside of the bend (stiff, like a real single-seater: a degree or so at the limit)
+    const along = (s.speed - s.prevSpeed) / Math.max(dt, 1e-3);
+    s.prevSpeed = s.speed;
+    s.accel += (THREE.MathUtils.clamp(along, -30, 12) - s.accel) * Math.min(1, dt * 8);
+    const dive = calm ? 0 : -s.accel * 0.0009;
+    const lean = calm ? 0 : -(s.latA / GRIP) * 0.035;
+    g.rotation.set(pitch + dive, s.heading, lean, "YXZ");
 
     // ---------------- lap timing
     if (driving && s.started) {
@@ -340,6 +353,16 @@ export default function Drive({
           }
         }
       }
+    }
+    // how much of the ground within ~70 m is water, sampled on a ring a few times a second
+    if (Math.floor(s.t * 4) !== Math.floor((s.t - dt) * 4)) {
+      let wet = 0;
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        const r = k % 2 ? 70 : 35;
+        if (m.isSea(s.x + Math.sin(a) * r, s.z + Math.cos(a) * r)) wet++;
+      }
+      tele.sea = wet / 12;
     }
     tele.kmh = Math.abs(s.speed) * 3.6;
     const gears = [0, 30, 50, 70, 90, 108, 122, 999];

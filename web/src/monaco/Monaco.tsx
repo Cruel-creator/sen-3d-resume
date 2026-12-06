@@ -6,6 +6,8 @@ import * as THREE from 'three'
 import { bindKeyboard, setInput } from '../game/input'
 import { useGame } from '../game/store'
 import { Intro, Podium, Progress, RESUME_HREF, Radio, StopCard, Toast } from '../game/Overlay'
+// first: swaps in the height haze before any material compiles
+import { Haze } from './atmosphere'
 import { quality } from './quality'
 import Post, { look } from './post'
 import { night } from './textures'
@@ -15,6 +17,8 @@ import World from './World'
 import Landmarks from './landmarks'
 import Sound, { toggleSound, useSound } from './sound'
 import Sparks from './sparks'
+import Skids from './skids'
+import Clouds from './clouds'
 import { MusicButton, MusicPlayer } from './Music'
 import Ghost from './ghost'
 import { MOODS, SUN, cycleMood, dusk, moodNow, useMood } from './mood'
@@ -382,6 +386,8 @@ export default function Monaco() {
         >
           {/* sea haze: distant hills and towers fade into a warm blue-grey */}
           <fog attach="fog" args={[md.fog, 260, 5200]} />
+          <Haze />
+          <Clouds tier={q.tier} />
           <Sky ref={skyRef} sunPosition={[sun.x, sun.y, sun.z]} {...sky} distance={20000} />
           {m && <DuskDriver n={m.track.pts.length} sky={skyRef} />}
           <Suspense fallback={null}>
@@ -415,6 +421,7 @@ export default function Monaco() {
           <Drive m={m} cam={cam} stops={stops} />
           <Sound cam={cam} />
           <Sparks />
+          <Skids />
           <Suspense fallback={null}>
             <Ghost />
           </Suspense>

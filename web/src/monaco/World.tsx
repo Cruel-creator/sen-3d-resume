@@ -7,7 +7,8 @@ import { buildWorld } from './build'
 import { quality } from './quality'
 import { patchCrowdSeats, Spectators } from './crowd'
 import { applyAo, splitIntoTiles } from './tiles'
-import { addDetailMap, asphaltTexture, boardTexture, crowdTexture, facadeAtlas, fenceTexture, kerbTexture, night, patchFacade, patchTowerWindows, photoTexture, towerTexture, waterNormalTexture } from './textures'
+import StreetProps from './props'
+import { addDetailMap, addRoadWear, asphaltTexture, boardTexture, crowdTexture, facadeAtlas, fenceTexture, kerbTexture, night, patchFacade, patchTowerWindows, photoTexture, towerTexture, waterNormalTexture } from './textures'
 import { patchWater, shoreMap, waterUniforms } from './water'
 import { CELL, DrawDistance, bucket, matrixXZ } from './cull'
 import { balconyGeometry, lampGeometry, lampLens, lampMatrices, lampPool, poolTexture, rooftopGeometry, treeGeometries, treeMatrices } from './scenery'
@@ -185,6 +186,66 @@ function Sea({ fancy, m, yachts }: { fancy: boolean; m: Monaco; yachts: THREE.Ma
   }, [fancy, tex, tex2, shore])
   useEffect(() => () => material.dispose(), [material])
   useEffect(() => () => shore.map.dispose(), [shore])
+  // high tier: the city mirrored in the harbour. Every other frame the scene is drawn again, small, from a
+  // camera mirrored below the water (clipped at the waterline, out to 1.5 km); the water samples it.
+  const sea = useRef<THREE.Mesh>(null)
+  const refl = useMemo(
+    () =>
+      fancy
+        ? {
+            rt: new THREE.WebGLRenderTarget(640, 360, { type: THREE.HalfFloatType }),
+            cam: new THREE.PerspectiveCamera(),
+            bias: new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1),
+            clip: [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)],
+            dir: new THREE.Vector3(),
+            up: new THREE.Vector3(),
+            frame: 0,
+          }
+        : null,
+    [fancy],
+  )
+  useEffect(() => {
+    waterUniforms.uReflOn.value = 0
+    if (!refl) return
+    waterUniforms.uReflect.value = refl.rt.texture
+    return () => {
+      waterUniforms.uReflOn.value = 0
+      waterUniforms.uReflect.value = null
+      refl.rt.dispose()
+    }
+  }, [refl])
+  useFrame(({ gl, scene, camera }) => {
+    if (!refl || !sea.current) return
+    const c = camera as THREE.PerspectiveCamera
+    if (++refl.frame % 2 || c.position.y < 0.5) return
+    const m = refl.cam
+    m.fov = c.fov
+    m.aspect = c.aspect
+    m.near = 1
+    m.far = 1500
+    m.updateProjectionMatrix()
+    c.getWorldDirection(refl.dir)
+    refl.up.set(0, 1, 0).applyQuaternion(c.quaternion)
+    m.position.set(c.position.x, -c.position.y, c.position.z)
+    m.up.set(refl.up.x, -refl.up.y, refl.up.z)
+    m.lookAt(m.position.x + refl.dir.x, m.position.y - refl.dir.y, m.position.z + refl.dir.z)
+    m.updateMatrixWorld()
+    const prev = gl.getRenderTarget()
+    const auto = gl.shadowMap.autoUpdate
+    const planes = gl.clippingPlanes
+    sea.current.visible = false
+    gl.shadowMap.autoUpdate = false
+    gl.clippingPlanes = refl.clip
+    gl.setRenderTarget(refl.rt)
+    gl.clear()
+    gl.render(scene, m)
+    gl.setRenderTarget(prev)
+    gl.clippingPlanes = planes
+    gl.shadowMap.autoUpdate = auto
+    sea.current.visible = true
+    waterUniforms.uReflMat.value.multiplyMatrices(refl.bias, m.projectionMatrix).multiply(m.matrixWorldInverse)
+    waterUniforms.uReflOn.value = 1
+  })
   useFrame((_, dt) => {
     tex.offset.x += dt * 0.004
     tex.offset.y += dt * 0.0025
@@ -193,7 +254,7 @@ function Sea({ fancy, m, yachts }: { fancy: boolean; m: Monaco; yachts: THREE.Ma
     waterUniforms.uTime.value += dt
   })
   return (
-    <mesh rotation-x={-Math.PI / 2} position-y={0} receiveShadow={fancy} material={material}>
+    <mesh ref={sea} rotation-x={-Math.PI / 2} position-y={0} receiveShadow={fancy} material={material}>
       <planeGeometry args={[20000, 20000]} />
     </mesh>
   )
@@ -271,6 +332,7 @@ export default function World({ m }: { m: Monaco }) {
     patchFacade(out.walls)
     patchTowerWindows(out.tower)
     addDetailMap(out.asphalt, photoTexture('asphalt_track_diff_512.jpg', ROAD_TILE), 8.4)
+    addRoadWear(out.asphalt)
     return out
   }, [])
 
@@ -356,6 +418,7 @@ export default function World({ m }: { m: Monaco }) {
       <Instances geometry={postGeo} matrices={g.track.posts} material={mats.post} cast={false} far={350} />
       <Instances geometry={g.palm} matrices={g.palms} material={mats.palm} cast={city} far={800} />
       <Scenery m={m} g={g} high={q.tier === 'high'} />
+      <StreetProps m={m} buildings={g.buildings} cast={city} />
       <Instances geometry={g.yacht} matrices={g.yachts} material={mats.yacht} cast={city} far={1400} />
       <DrawDistance />
     </group>
