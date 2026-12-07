@@ -235,6 +235,9 @@ export default function Works({ lang, innerRef }: { lang: 'en' | 'zh'; innerRef:
 
   // track 实际宽度 - 视口宽 = 需要横移的距离；随尺寸/语言变化重测
   const [scrollRange, setScrollRange] = useState(0)
+  // the cards wait off to the right for STICKER_HOLD viewport heights while the camera pushes in on the
+  // cheek stickers (Scene.tsx uses the same hold), then slide in as before
+  const hold = typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.8) : 0
   useEffect(() => {
     const el = trackRef.current
     if (!el) return
@@ -250,7 +253,13 @@ export default function Works({ lang, innerRef }: { lang: 'en' | 'zh'; innerRef:
   }, [count, lang])
 
   // px 数值插值（比 vw 字符串更顺）；竖滚行程与横移 1:1
-  const x = useTransform(scrollYProgress, [0, 1], [0, -scrollRange])
+  // hold still during the sticker close-up, then slide the cards across
+  const total = scrollRange + hold
+  const x = useTransform(
+    scrollYProgress,
+    total > 0 ? [0, hold / total, 1] : [0, 1],
+    total > 0 ? [0, 0, -scrollRange] : [0, -scrollRange]
+  )
   // 横移到底时「继续下滑」提示渐隐
   const hintOpacity = useTransform(scrollYProgress, [0.85, 1], [1, 0])
 
@@ -272,7 +281,7 @@ export default function Works({ lang, innerRef }: { lang: 'en' | 'zh'; innerRef:
       <div
         className="wk-gallery"
         ref={galleryRef}
-        style={{ height: `calc(100vh + ${scrollRange}px)` }}
+        style={{ height: `calc(100vh + ${scrollRange + hold}px)` }}
       >
         <div className="wk-gallery-sticky">
           <span className="wk-gallery-title">{data.title}</span>

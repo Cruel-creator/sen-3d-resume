@@ -14,7 +14,9 @@ const M = POINTS.length // 时间轴节点数（= 履历条数），从名单推
 const RESUME_FRAMES = M * FRAMES_PER_NODE // 履历区帧数：每节点 FRAMES_PER_NODE 帧（节点 k → 第 k·50 帧）
 const WORKS_ENTRANCE = 50 // 作品区"入场"（画廊屏幕从底部滑入覆盖）占的帧数
 const FPS = 24 // 所有 clip @24fps 共享时间轴；相机动画总帧数运行时从 CameraAction clip 读（见 totalFrames）
-const NODE_LINE = 0.3 // 节点"终点"参考线：条目顶部到达视口该高度(从上 30%)时锁定为该节点
+const STICKER_HOLD = 0.8 // scroll (in viewport heights) spent on the sticker close-up before the cards slide in
+const STICKER_ZOOM = 0.5 // how far the camera then moves toward the cheek stickers (share of the distance)
+const NODE_LINE = 0.3 //节点"终点"参考线：条目顶部到达视口该高度(从上 30%)时锁定为该节点
 
 // 上下渐变背景球（包裹相机），两端颜色可调
 function GradientBackground() {
@@ -149,13 +151,14 @@ function Man2({
   const { scene, animations } = useGLTF(`${import.meta.env.BASE_URL}models/me.glb`)
 
   // 克隆模型；收集眼睛对象、聚焦锚点对象、glb 自带相机、各锚点景深开关
-  const { model, eyes, points, startPoint, glbCam, focusNode, dof } = useMemo(() => {
+  const { model, eyes, points, startPoint, glbCam, stickers, focusNode, dof } = useMemo(() => {
     const clone = scene.clone(true)
     const eyes: any[] = []
     const pmap: Record<string, any> = {}
     let startPoint: any = null
     let glbCam: any = null
     let focusNode: any = null
+    const stickers: any[] = [] // the college stickers on the cheek: the Works close-up aims between them
     clone.traverse((o: any) => {
       if (o.isMesh) {
         o.castShadow = true
@@ -165,6 +168,7 @@ function Man2({
       // 首页锚点：兼容旧名 focus-start 与 intro3d 统一命名 focus-0
       if (o.name === 'focus-start' || o.name === 'focus-0') startPoint = o
       if (o.name === 'focus-works') focusNode = o
+      if (o.name === 'sticker0' || o.name === 'sticker1') stickers.push(o)
       if (POINTS.includes(o.name)) pmap[o.name] = o
       if (/eye/i.test(o.name)) {
         // 平滑着色：重算平滑顶点法线 + 关闭 flatShading
@@ -208,6 +212,7 @@ function Man2({
       points: pts,
       startPoint: start,
       glbCam,
+      stickers,
       focusNode: works,
       dof: {
         has: hasDofParams,
@@ -220,15 +225,6 @@ function Man2({
       },
     }
   }, [scene])
-
-  // 相机动画总帧数：从 CameraAction clip 读（回退到最长 clip / 默认履历+入场+横移），不写死。
-  // 作品区帧段 = [RESUME_FRAMES, totalFrames]，长度随 glb 而定（当前 me.glb 为 100 帧）。
-  const totalFrames = useMemo(() => {
-    const clips: any[] = animations || []
-    const cam = clips.find((c: any) => c.name === 'CameraAction')
-    const clip = cam || (clips.length ? clips.reduce((a, b) => (b.duration > a.duration ? b : a)) : null)
-    return clip ? Math.round(clip.duration * FPS) : RESUME_FRAMES + 2 * WORKS_ENTRANCE
-  }, [animations])
 
   // 动画混合器：把全部 clip（manAction + CameraAction）都挂上，逐帧设 time + update(0) 擦除
   const mixer = useMemo(() => new THREE.AnimationMixer(model), [model])
@@ -278,6 +274,8 @@ function Man2({
 
   // 复用对象，避免每帧分配
   const frameSmooth = useRef(0)
+  const zoomSmooth = useRef(0)
+  const stickerPos = useRef(new THREE.Vector3())
   const posA = useRef(new THREE.Vector3())
   const posB = useRef(new THREE.Vector3())
 
@@ -337,6 +335,7 @@ function Man2({
     //    履历区 0–RESUME_FRAMES（节点 i→(i+1)·50）；作品区 = 入场（屏幕滑入）+ 首板块横移，直到末帧
     let frameTarget = THREE.MathUtils.clamp((sTarget + 1) * FRAMES_PER_NODE, 0, RESUME_FRAMES)
     let inWorks = false
+    let zoomTarget = 0
     if (!galleryEl.current) galleryEl.current = document.querySelector('.wk-gallery')
     if (galleryEl.current) {
       const ih = window.innerHeight
@@ -344,18 +343,25 @@ function Man2({
       const range = Math.max(0, galleryEl.current.offsetHeight - ih)
       if (rectTop < ih) {
         inWorks = true
-        // 入场段结束帧（作品屏幕完全覆盖时）：履历末尾 + 入场帧数，钳到总帧
-        const entranceEnd = Math.min(RESUME_FRAMES + WORKS_ENTRANCE, totalFrames)
+        // The cheek stickers (I ♥ MESA, ✌ JAIN) face the camera at the last résumé shot. The glb's own
+        // works move swung round the back of the head and panned the face off the left edge, so they were
+        // never shown. Now the camera keeps that last résumé shot for the whole works section: it pushes in
+        // on the stickers while Works.tsx holds the cards off to the right, then eases half back out as the
+        // cards slide in over it.
         if (rectTop > 0) {
-          // 作品屏幕从底部(rectTop=ih)滑到完全覆盖(rectTop=0)：入场帧段
           const pA = THREE.MathUtils.clamp(1 - rectTop / ih, 0, 1)
-          frameTarget = RESUME_FRAMES + (entranceEnd - RESUME_FRAMES) * pA
+          frameTarget = RESUME_FRAMES
+          zoomTarget = isMobile.current ? 0 : 0.35 * THREE.MathUtils.smoothstep(pA, 0.3, 1)
         } else {
-          // 已钉住，首板块水平移入（前一整屏 100vw 横移）：入场结束 → 末帧，之后定格末帧
-          // 竖滚与横移 1:1（px）；横移 100vw = innerWidth px
           const scrolled = THREE.MathUtils.clamp(-rectTop, 0, range)
-          const pB = THREE.MathUtils.clamp(scrolled / window.innerWidth, 0, 1)
-          frameTarget = entranceEnd + (totalFrames - entranceEnd) * pB
+          const card = galleryEl.current.querySelector('.wk-card') as HTMLElement | null
+          const dockPx = Math.max(1, card?.offsetWidth || window.innerWidth)
+          const holdPx = Math.round(ih * STICKER_HOLD) // same hold as Works.tsx
+          const pH = THREE.MathUtils.clamp(scrolled / holdPx, 0, 1)
+          const pS = THREE.MathUtils.clamp((scrolled - holdPx) / dockPx, 0, 1)
+          frameTarget = RESUME_FRAMES
+          const zIn = 0.35 + 0.65 * THREE.MathUtils.smoothstep(pH, 0, 0.8)
+          zoomTarget = isMobile.current ? 0 : zIn * (1 - 0.5 * THREE.MathUtils.smoothstep(pS, 0, 1))
         }
       }
     }
@@ -451,6 +457,15 @@ function Man2({
           const dist = camera.position.distanceTo(focusRef.current)
           camera.translateX(-dist * cam.mobileTimelineShift * tlWeight)
         }
+      }
+      // works close-up: move along the camera→sticker line, so the stickers keep their spot on screen and grow
+      zoomSmooth.current += (zoomTarget - zoomSmooth.current) * a
+      if (zoomSmooth.current > 0.001 && stickers.length) {
+        stickerPos.current.set(0, 0, 0)
+        for (const st of stickers) stickerPos.current.add(st.getWorldPosition(tmpVec.current))
+        stickerPos.current.divideScalar(stickers.length)
+        camera.position.lerp(stickerPos.current, STICKER_ZOOM * zoomSmooth.current)
+        focusRef.current.lerp(stickerPos.current, zoomSmooth.current)
       }
       if (camera.fov !== glbCam.fov) {
         camera.fov = glbCam.fov

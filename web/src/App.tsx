@@ -97,7 +97,8 @@ export default function App() {
   const fogBg = useTransform(
     worksProgress,
     [0, 1],
-    ['rgba(8, 11, 18, 0)', 'rgba(8, 11, 18, 0.41)'] // 压暗减半（原 0.82）
+    // kept light: at 0.41 the sticker close-up behind the first Works card went almost black
+    ['rgba(8, 11, 18, 0)', 'rgba(8, 11, 18, 0.14)']
   )
   const fogBlur = useTransform(worksProgress, [0, 1], ['blur(0px)', 'blur(10px)'])
   // 滚动渐暗：离开首屏后压暗 3D 场景，保证履历文字可读
