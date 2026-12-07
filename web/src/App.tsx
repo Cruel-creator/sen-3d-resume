@@ -8,6 +8,7 @@ import Resume from './ui/Resume'
 import Works from './ui/Works'
 import LoadingScreen from './ui/LoadingScreen'
 import { useStore } from './store'
+import { LITE } from './lite'
 
 function Backdrop() {
   // 点击空白处收起详情
@@ -87,6 +88,9 @@ function LangToggle({ lang, onToggle }: { lang: Lang; onToggle: () => void }) {
 
 export default function App() {
   const [lang, setLang] = useState<Lang>('en')
+  // if the browser drops the WebGL context (iOS does this under memory pressure), mount a fresh canvas
+  // instead of leaving the page black
+  const [glKey, setGlKey] = useState(0)
   const { scrollY } = useScroll()
   // 作品区蒙层：以作品区顶部从视口底进入到视口中部的进度，驱动 3D 渐暗 + 模糊
   const worksRef = useRef(null)
@@ -121,10 +125,19 @@ export default function App() {
       {/* 固定的 3D 背景 */}
       <div className="scene-bg">
         <Canvas
+          key={glKey}
           shadows={{ type: THREE.PCFShadowMap }}
-          dpr={[1, 1.5]}
+          dpr={LITE ? 1 : [1, 1.5]}
+          resize={{ debounce: 200 }}
           camera={{ position: [0, 5, 19], fov: 39, near: 0.1, far: 500 }}
-          gl={{ antialias: false, stencil: false, depth: true, toneMapping: THREE.ACESFilmicToneMapping }}
+          // touch devices skip the post stack (and its SMAA), so they use the cheap built-in MSAA instead
+          gl={{ antialias: LITE, stencil: false, depth: true, toneMapping: THREE.ACESFilmicToneMapping }}
+          onCreated={({ gl }) => {
+            gl.domElement.addEventListener('webglcontextlost', (e) => {
+              e.preventDefault()
+              setTimeout(() => setGlKey((k) => k + 1), 300)
+            })
+          }}
         >
           <color attach="background" args={['#0a0e16']} />
           <Suspense fallback={null}>
@@ -181,7 +194,7 @@ export default function App() {
       </a>
 
       {/* 全屏胶片噪点蒙层（multiply 混合） */}
-      <NoiseOverlay />
+      {!LITE && <NoiseOverlay />}
 
       {/* 可滚动内容 */}
       <main className="content">

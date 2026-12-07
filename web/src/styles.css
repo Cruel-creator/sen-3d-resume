@@ -41,6 +41,11 @@ canvas {
 .scene-bg {
   position: fixed;
   inset: 0;
+  /* the large viewport: the canvas keeps one size while the mobile toolbar slides in and out on scroll,
+     so the WebGL buffers are not reallocated mid-scroll */
+  bottom: auto;
+  height: 100vh;
+  height: 100lvh;
   z-index: 0;
   pointer-events: none; /* 事件穿透，滚动与视差互不干扰 */
 }
@@ -1620,4 +1625,13 @@ body:has(.wk-detail) .play-gp {
 .play-gp:focus-visible {
   outline: 3px solid #f4f1ea;
   outline-offset: 3px;
+}
+
+/* touch devices: no live blur behind the timeline rail (a GPU-heavy layer on iOS); a slightly darker tint reads the same */
+@media (pointer: coarse) {
+  .glass-rail {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(10, 14, 22, 0.32);
+  }
 }

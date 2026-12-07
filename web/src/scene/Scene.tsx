@@ -5,6 +5,7 @@ import { EffectComposer, Bloom, DepthOfField, SMAA } from '@react-three/postproc
 import * as THREE from 'three'
 import Env from './Env'
 import { FOCUS_POINTS, FRAMES_PER_NODE } from '../data/focusPoints'
+import { LITE } from '../lite'
 
 // bump when me.glb changes: the file is cached for an hour, so a new query makes returning visitors fetch it
 const MODEL_URL = `${import.meta.env.BASE_URL}models/me.glb?v=4`
@@ -101,7 +102,7 @@ function Lights() {
         intensity={c.keyIntensity}
         color={c.keyColor}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={LITE ? [1024, 1024] : [2048, 2048]}
       />
       <directionalLight position={c.fillPos} intensity={c.fillIntensity} color={c.fillColor} />
     </>
@@ -616,7 +617,8 @@ export default function Scene() {
         <Man2 focusRef={focusRef} frameRef={frameRef} dofBokehRef={dofBokehRef} dofRangeRef={dofRangeRef} />
       </Suspense>
 
-      <Post2 focusRef={focusRef} frameRef={frameRef} dofBokehRef={dofBokehRef} dofRangeRef={dofRangeRef} />
+      {/* depth of field + bloom need several full-screen buffers: too much GPU memory for phones and iPads */}
+      {!LITE && <Post2 focusRef={focusRef} frameRef={frameRef} dofBokehRef={dofBokehRef} dofRangeRef={dofRangeRef} />}
     </>
   )
 }
