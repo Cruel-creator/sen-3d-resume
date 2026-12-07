@@ -20,6 +20,8 @@ export interface WorkDoc {
   role?: string
   tags?: string[]
   link?: string
+  /** Text for the link button (defaults to the section's visitLabel). */
+  linkLabel?: string
   body: string
 }
 

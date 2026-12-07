@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type Ref } from 'react'
+import { createPortal } from 'react-dom'
 import { motion, AnimatePresence, useScroll, useTransform } from 'framer-motion'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -209,7 +210,7 @@ function WorkDetail({
               target="_blank"
               rel="noopener noreferrer"
             >
-              {data.visitLabel} <span aria-hidden="true">↗</span>
+              {(doc && doc.linkLabel) || data.visitLabel} <span aria-hidden="true">↗</span>
             </a>
           )}
         </article>
@@ -301,16 +302,21 @@ export default function Works({ lang, innerRef }: { lang: 'en' | 'zh'; innerRef:
         </div>
       </div>
 
-      <AnimatePresence>
-        {active && (
-          <WorkDetail
-            key={active.slug || active.name}
-            item={active}
-            data={data}
-            onClose={() => setActive(null)}
-          />
-        )}
-      </AnimatePresence>
+      {/* rendered into <body>: .content is its own stacking context (z 10), which kept the detail under the
+          film grain (z 100); out here the panel sits above it and certificates/screenshots read clean */}
+      {createPortal(
+        <AnimatePresence>
+          {active && (
+            <WorkDetail
+              key={active.slug || active.name}
+              item={active}
+              data={data}
+              onClose={() => setActive(null)}
+            />
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
     </section>
   )
 }

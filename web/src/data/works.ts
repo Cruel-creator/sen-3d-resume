@@ -170,8 +170,8 @@ const WORKS_EN: WorksLang = {
       title: 'Research & Off the Clock',
       tagline: 'Two published papers · Basketball · Guitar · F1',
       items: [
-        { name: 'Importance of Mental Health', meta: 'IJISRT' },
-        { name: 'E-waste Management in India', meta: 'JETIR' },
+        { name: 'Importance of Mental Health', meta: 'IJISRT · 2023', slug: 'paper-mental-health' },
+        { name: 'E-waste Management in India', meta: 'JETIR · 2024', slug: 'paper-ewaste' },
         { name: 'Basketball · Guitar · F1', meta: 'Off the clock' },
       ],
     },
@@ -184,7 +184,12 @@ export const WORKS: Record<'zh' | 'en', WorksLang> = { en: WORKS_EN, zh: WORKS_E
 // Sections without an entry show the big-number gradient placeholder. Add a line per section once its
 // image exists, e.g.  ai: `${import.meta.env.BASE_URL}works/covers/ai.jpg`,
 // (listing files that don't exist makes every visit request them and log 404s)
-export const SECTION_COVERS: Record<string, string> = {}
+// Photos: Unsplash (Unsplash License).
+export const SECTION_COVERS: Record<string, string> = {
+  ops: `${import.meta.env.BASE_URL}works/covers/ops.jpg`,
+  finance: `${import.meta.env.BASE_URL}works/covers/finance.jpg`,
+  research: `${import.meta.env.BASE_URL}works/covers/research.jpg`,
+}
 
 // 统计一个板块的作品数（items 或 groups 求和），用于索引行 hover 显示
 export function sectionCount(section: WorkSection): number {

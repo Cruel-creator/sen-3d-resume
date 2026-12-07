@@ -1193,7 +1193,8 @@ canvas {
 .wk-detail {
   position: fixed;
   inset: clamp(16px, 5vh, 56px) clamp(16px, 6vw, 120px);
-  z-index: 70;
+  /* above the film grain (NoiseOverlay, z 100) so certificates and screenshots read clean */
+  z-index: 110;
   /* 指定背景色 #1d2124（深炭蓝灰） */
   background: rgba(29, 33, 36, 0.98);
   border: 1px solid var(--line);
