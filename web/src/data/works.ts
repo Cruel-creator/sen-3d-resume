@@ -159,7 +159,7 @@ const WORKS_EN: WorksLang = {
       title: 'Finance',
       tagline: 'ACCA · Financial modeling',
       items: [
-        { name: 'Hero MotoCorp DCF', meta: 'Valuation' },
+        { name: 'Hero MotoCorp DCF', meta: '₹3,392 / share', slug: 'hero-motocorp-dcf' },
         { name: 'ACCA', meta: '9 / 13 papers' },
         { name: 'Financial Modeling', meta: 'NSDC' },
       ],
