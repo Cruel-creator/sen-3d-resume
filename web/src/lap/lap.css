@@ -22,6 +22,33 @@ html:has(.lap-root) {
   width: 100%;
   height: 100%;
   background: #1c1a22;
+  opacity: 0;
+  transition: opacity 0.6s ease-out;
+}
+/* the first frame fades in instead of popping over the flat background */
+.lap-canvas.painted {
+  opacity: 1;
+}
+.lap-root .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+/* overlays that are faded out stay readable to screen readers but never catch a click */
+.lap-panel:not([data-on]),
+.lap-card:not([data-on]) {
+  pointer-events: none;
+}
+.lap-root a:focus-visible,
+.lap-root button:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: 3px;
 }
 /* legibility: darken the left (hero copy) and the bottom (progress rail) without dimming the car */
 .lap-shade {
@@ -62,6 +89,14 @@ html:has(.lap-root) {
 .lap-top-actions {
   display: flex;
   gap: 8px;
+  transition:
+    opacity 0.3s ease-out,
+    transform 0.3s ease-out;
+}
+.lap-top-actions.quiet {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
 }
 .lap-top-actions .gp-btn {
   background: var(--glass);
@@ -105,8 +140,13 @@ html:has(.lap-root) {
 .lap-hero-actions .gp-btn:not(.primary) {
   background: rgba(14, 16, 20, 0.55);
 }
+.lap-root .gp-eyebrow,
+.lap-root .gp-lead {
+  text-wrap: balance;
+}
 .lap-hint {
   margin-top: 28px;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.75);
   font: 700 13px/1 var(--ui);
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -162,11 +202,25 @@ html:has(.lap-root) {
   transform: translateX(-50%);
 }
 .lap-next {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 12px;
   font: 700 16px/1 var(--ui);
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
 }
-.lap-next span {
+.lap-km {
+  font: 600 13px/1 var(--ui);
+  color: rgba(244, 241, 234, 0.72);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lap-km b {
+  font-weight: 700;
+  color: var(--paper);
+}
+.lap-next-label > span {
   margin-right: 8px;
   font-size: 12px;
   letter-spacing: 0.16em;
@@ -188,6 +242,10 @@ html:has(.lap-root) {
   transform: scaleX(0);
 }
 .lap-mark {
+  transition:
+    background-color 0.25s ease-out,
+    color 0.25s ease-out,
+    transform 0.2s ease-out;
   position: absolute;
   top: 50%;
   display: grid;
@@ -202,6 +260,12 @@ html:has(.lap-root) {
   color: var(--accent);
   font: 700 12px/1 var(--ui);
   cursor: pointer;
+}
+.lap-mark:hover {
+  transform: translate(-50%, -50%) scale(1.08);
+}
+.lap-mark[aria-current] {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .lap-mark.done {
   background: var(--accent);
@@ -229,18 +293,21 @@ html:has(.lap-root) {
     padding: 0 12px;
     font-size: 12px;
   }
+  /* text lives at the top on phones (the car sits low in the portrait frames), so the top is shaded more */
   .lap-shade {
     background:
-      linear-gradient(0deg, rgba(10, 10, 14, 0.7) 0%, rgba(10, 10, 14, 0.2) 45%, transparent 60%),
-      linear-gradient(180deg, rgba(10, 10, 14, 0.5) 0%, transparent 18%);
+      linear-gradient(180deg, rgba(10, 10, 14, 0.78) 0%, rgba(10, 10, 14, 0.45) 38%, transparent 58%),
+      linear-gradient(0deg, rgba(10, 10, 14, 0.6) 0%, transparent 18%);
   }
   .lap-hero,
   .lap-end {
-    top: auto;
-    bottom: 96px;
+    top: max(28px, env(safe-area-inset-top));
     left: 18px;
     right: 18px;
     transform: none;
+  }
+  .lap-hint {
+    margin-top: 18px;
   }
   .lap-hero h1 {
     font-size: 56px;
@@ -271,7 +338,7 @@ html:has(.lap-root) {
     font-size: 15px;
   }
   .lap-rail {
-    bottom: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
   }
   .lap-next {
     font-size: 14px;
@@ -288,5 +355,10 @@ html:has(.lap-root) {
 @media (prefers-reduced-motion: reduce) {
   .lap-hint span {
     animation: none;
+  }
+  .lap-canvas,
+  .lap-top-actions,
+  .lap-mark {
+    transition: none;
   }
 }
