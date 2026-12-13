@@ -1,0 +1,292 @@
+/* The scroll lap (lap/Lap.tsx). Shares Chirag GP's palette, type and card/button styles from game/game.css. */
+.lap-root {
+  --ink: #111318;
+  --paper: #f4f1ea;
+  --lav: #a99bf2;
+  --lav-soft: #cfc6fa;
+  --mint: #3ccf9a;
+  --glass: rgba(14, 16, 20, 0.9);
+  --display: 'Bungee', 'Arial Black', sans-serif;
+  --ui: 'Titillium Web', system-ui, sans-serif;
+  position: relative;
+  font-family: var(--ui);
+  color: var(--paper);
+}
+html:has(.lap-root) {
+  scroll-behavior: auto;
+}
+
+.lap-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #1c1a22;
+}
+/* legibility: darken the left (hero copy) and the bottom (progress rail) without dimming the car */
+.lap-shade {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(10, 10, 14, 0.62) 0%, rgba(10, 10, 14, 0.25) 38%, transparent 60%),
+    linear-gradient(0deg, rgba(10, 10, 14, 0.55) 0%, transparent 22%),
+    linear-gradient(180deg, rgba(10, 10, 14, 0.45) 0%, transparent 16%);
+}
+.lap-track {
+  position: relative;
+  pointer-events: none;
+}
+
+/* ---------- top bar ---------- */
+.lap-top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 24px;
+}
+.lap-brand {
+  font: 400 18px/1 var(--display);
+  letter-spacing: 0.02em;
+}
+.lap-brand b {
+  font-weight: 400;
+  color: var(--lav);
+}
+.lap-top-actions {
+  display: flex;
+  gap: 8px;
+}
+.lap-top-actions .gp-btn {
+  background: var(--glass);
+}
+.lap-top-actions .gp-btn.primary {
+  background: var(--mint);
+}
+
+/* ---------- hero and finish ---------- */
+.lap-hero,
+.lap-end {
+  position: fixed;
+  left: clamp(20px, 6vw, 88px);
+  top: 50%;
+  z-index: 2;
+  max-width: 600px;
+  transform: translateY(-50%);
+}
+.lap-hero h1 {
+  margin: 10px 0 14px;
+  font: 400 clamp(56px, 10vw, 120px) / 0.9 var(--display);
+  letter-spacing: -0.01em;
+}
+.lap-hero h1 span {
+  color: var(--lav);
+}
+.lap-end h2 {
+  margin: 10px 0 12px;
+  font: 400 clamp(32px, 5vw, 56px) / 1 var(--display);
+}
+.lap-hero .gp-lead,
+.lap-end .gp-lead {
+  color: rgba(244, 241, 234, 0.94);
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.5);
+}
+.lap-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.lap-hero-actions .gp-btn:not(.primary) {
+  background: rgba(14, 16, 20, 0.55);
+}
+.lap-hint {
+  margin-top: 28px;
+  font: 700 13px/1 var(--ui);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--mint);
+}
+.lap-hint span {
+  display: inline-block;
+  animation: lap-bob 1.6s ease-in-out infinite;
+}
+@keyframes lap-bob {
+  50% {
+    transform: translateY(5px);
+  }
+}
+
+/* ---------- stop card ---------- */
+.gp-card.lap-card {
+  position: fixed;
+  top: 88px;
+  right: clamp(16px, 3vw, 40px);
+  z-index: 2;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 200px);
+  padding: 28px 24px 22px;
+  background:
+    linear-gradient(var(--accent), var(--accent)) top / 100% 6px no-repeat,
+    rgba(14, 16, 20, 0.95);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  animation: none;
+}
+.lap-card h2 {
+  font-size: 28px;
+}
+.lap-card .gp-card-sub {
+  font-size: 15px;
+  color: rgba(244, 241, 234, 0.82);
+}
+.lap-card ul {
+  font-size: 16px;
+  line-height: 1.55;
+}
+.lap-card li + li {
+  margin-top: 8px;
+}
+
+/* ---------- progress rail ---------- */
+.lap-rail {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  z-index: 3;
+  width: min(720px, calc(100vw - 40px));
+  transform: translateX(-50%);
+}
+.lap-next {
+  margin-bottom: 12px;
+  font: 700 16px/1 var(--ui);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
+}
+.lap-next span {
+  margin-right: 8px;
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--mint);
+}
+.lap-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(244, 241, 234, 0.25);
+}
+.lap-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--mint);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.lap-mark {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 28px;
+  padding: 0 8px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--accent);
+  border-radius: 999px;
+  background: #15161b;
+  color: var(--accent);
+  font: 700 12px/1 var(--ui);
+  cursor: pointer;
+}
+.lap-mark.done {
+  background: var(--accent);
+  color: var(--ink);
+}
+.lap-mark:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: 2px;
+}
+
+/* ---------- phones ---------- */
+@media (max-width: 720px) {
+  .lap-top {
+    padding: 12px 14px;
+  }
+  .lap-brand {
+    display: none;
+  }
+  .lap-top-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .lap-top-actions .gp-btn.small {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+  .lap-shade {
+    background:
+      linear-gradient(0deg, rgba(10, 10, 14, 0.7) 0%, rgba(10, 10, 14, 0.2) 45%, transparent 60%),
+      linear-gradient(180deg, rgba(10, 10, 14, 0.5) 0%, transparent 18%);
+  }
+  .lap-hero,
+  .lap-end {
+    top: auto;
+    bottom: 96px;
+    left: 18px;
+    right: 18px;
+    transform: none;
+  }
+  .lap-hero h1 {
+    font-size: 56px;
+  }
+  .lap-hero .gp-lead,
+  .lap-end .gp-lead {
+    font-size: 15px;
+  }
+  .lap-hero-actions .gp-btn {
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 13px;
+  }
+  /* at the top, under the buttons: the car sits low in the portrait frames, so it stays in view */
+  .gp-card.lap-card {
+    top: 64px;
+    bottom: auto;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(54vh - 64px);
+    padding: 22px 18px 16px;
+  }
+  .lap-card h2 {
+    font-size: 22px;
+  }
+  .lap-card ul {
+    font-size: 15px;
+  }
+  .lap-rail {
+    bottom: 16px;
+  }
+  .lap-next {
+    font-size: 14px;
+  }
+}
+@media (max-width: 420px) {
+  .lap-top-actions .gp-btn.small {
+    padding: 0 10px;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lap-hint span {
+    animation: none;
+  }
+}

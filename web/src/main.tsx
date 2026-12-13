@@ -12,10 +12,13 @@ document.head.appendChild(fonts)
 // Each page loads its own chunk, so the game never downloads the résumé's 3D scene and vice versa.
 const App = lazy(() => import('./App'))
 const Monaco = lazy(() => import('./monaco/Monaco'))
+const Lap = lazy(() => import('./lap/Lap'))
 
-// "#resume" shows the scroll résumé (Quick view); anything else (including the old "#monaco") is Chirag GP.
-type Route = 'resume' | 'game'
-const routeOf = (h: string): Route => (h === '#resume' ? 'resume' : 'game')
+// "#resume" shows the scroll résumé; "#drive" (and the older "#play" / "#monaco" / "#game") is the drivable
+// Chirag GP game; anything else, including the bare link, is the scroll lap: pre-rendered frames, no 3D.
+type Route = 'resume' | 'game' | 'lap'
+const GAME = new Set(['#drive', '#play', '#monaco', '#game'])
+const routeOf = (h: string): Route => (h === '#resume' ? 'resume' : GAME.has(h) ? 'game' : 'lap')
 
 function useRoute() {
   const [route, setRoute] = useState(() => routeOf(window.location.hash))
@@ -58,7 +61,7 @@ function Root() {
   useEffect(() => {
     if (route === 'resume') document.title = 'Chirag Golechha — Operator & AI Builder'
   }, [route])
-  return <Suspense fallback={<Boot />}>{route === 'resume' ? <App /> : <Monaco />}</Suspense>
+  return <Suspense fallback={<Boot />}>{route === 'resume' ? <App /> : route === 'game' ? <Monaco /> : <Lap />}</Suspense>
 }
 
 createRoot(document.getElementById('root')!).render(<Root />)

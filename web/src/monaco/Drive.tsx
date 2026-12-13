@@ -297,6 +297,23 @@ export default function Drive({
       s.z += Math.cos(s.heading) * s.speed * dt;
     }
 
+    // dev-only: window.__mc.pose = track sample parks the car on the centre line there, pointing down the
+    // road at a steady speed, and snaps the chase camera behind it (frame capture for the scroll lap)
+    const pose = import.meta.env.DEV ? ((window as any).__mc?.pose as number | undefined) : undefined;
+    if (pose !== undefined && driving) {
+      const i = ((Math.round(pose) % n) + n) % n;
+      const a = pts[(i - 2 + n) % n];
+      const b = pts[(i + 6) % n];
+      s.x = pts[i].x;
+      s.z = pts[i].z;
+      s.idx = i;
+      s.heading = Math.atan2(b.x - a.x, b.z - a.z);
+      s.speed = 25;
+      // a jump between poses is not a slide: no squeal, smoke or rubber
+      tele.slip = 0;
+      tele.lock = 0;
+    }
+
     // ---------------- track frame
     const prev = s.idx;
     s.idx = nearestIdx(s.x, s.z, s.idx, 14);
@@ -433,7 +450,8 @@ export default function Drive({
       const back = 8.5 + Math.min(3, s.speed / 12);
       s.camPos.set(s.x - fwdV.x * back, y + 2.9, s.z - fwdV.z * back);
       s.camLook.set(s.x + fwdV.x * 8, y + 1.1, s.z + fwdV.z * 8);
-      cam3.position.lerp(s.camPos, Math.min(1, dt * 7));
+      if (pose !== undefined) cam3.position.copy(s.camPos);
+      else cam3.position.lerp(s.camPos, Math.min(1, dt * 7));
       fov = 58 + Math.min(12, s.speed / 3);
     } else if (cam === "onboard") {
       // T-cam above the airbox, bolted to the car: it pitches and rolls with the chassis

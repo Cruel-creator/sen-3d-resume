@@ -2,7 +2,8 @@
 // the car and its decoder at once, so they are in the cache by the time the game code asks for them.
 // (An external file, because the site's Content-Security-Policy does not allow inline scripts.)
 ;(function () {
-  if (location.hash === '#resume') return
+  // only the drivable game needs these (the résumé and the scroll lap never load them)
+  if (['#drive', '#play', '#monaco', '#game'].indexOf(location.hash) < 0) return
   var files = [
     'monaco/monaco.json',
     'monaco/ao.json',
