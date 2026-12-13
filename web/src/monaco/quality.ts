@@ -16,6 +16,12 @@ export interface Quality {
   cityShadows: boolean
   /** Clearcoat + transparency on the sea (a full-screen physical material). */
   fancySea: boolean
+  /** Sky reflections on every surface (image-based lighting). Off on weak GPUs, where sampling the reflection
+   *  map on every pixel of the city cost about a quarter of the frame; a brighter sky light stands in for it. */
+  reflections: boolean
+  /** Real-time shadow maps. Off on weak GPUs: the shadow lookups on every lit pixel (the road alone covers much
+   *  of the screen) cost about a fifth of the frame there; the car gets a soft painted shadow instead (Drive.tsx). */
+  realShadows: boolean
 }
 
 const WEAK_GPU = /intel|uhd|iris|mali|adreno|powervr|apple gpu|swiftshader|llvmpipe|microsoft basic/i
@@ -51,8 +57,10 @@ export function quality(): Quality {
   const tier = pick()
   cached =
     tier === 'high'
-      ? { tier, dpr: [1, 1.75], minDpr: 0.85, shadowMap: 2048, cityShadows: true, fancySea: true }
-      : { tier, dpr: [1, 1.25], minDpr: touchScreen() ? 0.75 : 0.6, shadowMap: 1024, cityShadows: false, fancySea: false }
+      ? { tier, dpr: [1, 2], minDpr: 1, shadowMap: 2048, cityShadows: true, fancySea: true, reflections: true, realShadows: true }
+      : // never below native resolution (1): dropping to 0.6 kept the frame rate up but made the whole
+        // circuit visibly pixelated; sharp pixels matter more here than the last few fps
+        { tier, dpr: [1, touchScreen() ? 1.5 : 2], minDpr: 1, shadowMap: 1024, cityShadows: false, fancySea: false, reflections: false, realShadows: false }
   if (import.meta.env.DEV) console.info(`[monaco] quality: ${tier} (${gpuName()})`)
   return cached
 }

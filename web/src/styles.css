@@ -247,7 +247,8 @@ canvas {
   left: calc(var(--m) + 20px);
 }
 .hm-tr {
-  top: calc(var(--m) + 16px);
+  /* sits just under the fixed CV / Play buttons (they end at 60px) instead of behind them */
+  top: max(calc(var(--m) + 16px), 72px);
   right: calc(var(--m) + 20px);
   text-align: right;
 }
@@ -1582,11 +1583,44 @@ canvas {
 }
 
 /* Button that switches from the Quick view résumé back to the Chirag GP game */
-.play-gp {
+/* top-right corner: Download CV + Play Chirag GP, fixed over the whole résumé page */
+.top-actions {
   position: fixed;
   top: 16px;
   right: 16px;
   z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 241, 234, 0.35);
+  background: rgba(12, 16, 24, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f4f1ea;
+  font: 700 14px/1 'Titillium Web', system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease;
+}
+.cv-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(20, 26, 38, 0.92);
+  border-color: rgba(244, 241, 234, 0.6);
+}
+.cv-btn:focus-visible {
+  outline: 3px solid #f4f1ea;
+  outline-offset: 3px;
+}
+.play-gp {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -1603,9 +1637,25 @@ canvas {
 }
 /* phones: the résumé text runs the full width under this fixed button, so it shrinks to a round play icon */
 @media (max-width: 640px) {
-  .play-gp {
+  .top-actions {
     top: max(12px, env(safe-area-inset-top));
     right: 12px;
+    gap: 8px;
+  }
+  .cv-btn {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  }
+  .cv-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+  .cv-btn-label {
+    display: none;
+  }
+  .play-gp {
     width: 44px;
     padding: 0;
     justify-content: center;
@@ -1617,7 +1667,7 @@ canvas {
   }
 }
 /* the work detail lives in a lower stacking context, so step aside while it is open */
-body:has(.wk-detail) .play-gp {
+body:has(.wk-detail) .top-actions {
   display: none;
 }
 .play-gp:hover {

@@ -1,13 +1,13 @@
 /* Monaco showcase HUD. Broadcast-style timing tower in Chirag GP ink + mint, over a bright Riviera scene. */
 .mc-root {
   --ink: #111318;
-  --ink-glass: rgba(14, 16, 20, 0.82);
+  --ink-glass: rgba(14, 16, 20, 0.9);
   --paper: #f4f1ea;
   --mint: #3ccf9a;
   --lav: #a99bf2;
   --lav-soft: #cfc6fa;
   --glass: rgba(17, 19, 24, 0.78);
-  --mute: rgba(244, 241, 234, 0.62);
+  --mute: rgba(244, 241, 234, 0.74);
   --display: 'Bungee', 'Arial Black', sans-serif;
   --ui: 'Titillium Web', system-ui, sans-serif;
   position: fixed;
@@ -234,6 +234,37 @@
 }
 .mc-root .gp-toast {
   top: 92px;
+}
+/* readability over a busy, bright city: near-solid panels, larger type, higher-contrast secondary text */
+.mc-root .gp-progress li {
+  background: var(--ink-glass);
+  color: rgba(244, 241, 234, 0.82);
+  font-size: 14px;
+}
+.mc-root .gp-progress li.done {
+  color: var(--paper);
+}
+.mc-root .gp-card {
+  width: min(420px, calc(100vw - 32px));
+  padding: 28px 24px 22px;
+  background:
+    linear-gradient(var(--accent), var(--accent)) top / 100% 6px no-repeat,
+    rgba(14, 16, 20, 0.96);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+.mc-root .gp-card h2 {
+  font-size: 28px;
+}
+.mc-root .gp-card-sub {
+  font-size: 15px;
+  color: rgba(244, 241, 234, 0.82);
+}
+.mc-root .gp-card ul {
+  font-size: 16px;
+  line-height: 1.55;
+}
+.mc-root .gp-card li + li {
+  margin-top: 8px;
 }
 .mc-root .mc-map {
   top: auto;

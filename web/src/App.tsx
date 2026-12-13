@@ -127,7 +127,9 @@ export default function App() {
         <Canvas
           key={glKey}
           shadows={{ type: THREE.PCFShadowMap }}
-          dpr={LITE ? 1 : [1, 1.5]}
+          // full sharpness on Retina/HiDPI screens; touch devices stop at 1.5× (they skip post-processing,
+          // which is what ran iOS out of GPU memory, so the bigger framebuffer alone is safe)
+          dpr={LITE ? [1, 1.5] : [1, 2]}
           resize={{ debounce: 200 }}
           camera={{ position: [0, 5, 19], fov: 39, near: 0.1, far: 500 }}
           // touch devices skip the post stack (and its SMAA), so they use the cheap built-in MSAA instead
@@ -186,12 +188,27 @@ export default function App() {
         <div className="hero-meta hm-right">Based in Bengaluru</div>
       </motion.div>
 
-      <a className="play-gp" href="#play" aria-label="Play Chirag GP">
-        <span aria-hidden="true">▶</span>
-        <span className="play-gp-label" aria-hidden="true">
-          Play Chirag GP
-        </span>
-      </a>
+      <div className="top-actions">
+        <a
+          className="cv-btn"
+          href={`${import.meta.env.BASE_URL}cv/Chirag-Golechha-CV.pdf`}
+          download="Chirag-Golechha-CV.pdf"
+          aria-label="Download CV (PDF)"
+        >
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
+            <path d="M8 2v8m0 0 3.2-3.2M8 10 4.8 6.8M3 13h10" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="cv-btn-label" aria-hidden="true">
+            Download CV
+          </span>
+        </a>
+        <a className="play-gp" href="#play" aria-label="Play Chirag GP">
+          <span aria-hidden="true">▶</span>
+          <span className="play-gp-label" aria-hidden="true">
+            Play Chirag GP
+          </span>
+        </a>
+      </div>
 
       {/* 全屏胶片噪点蒙层（multiply 混合） */}
       {!LITE && <NoiseOverlay />}

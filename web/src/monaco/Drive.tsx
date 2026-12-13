@@ -8,6 +8,15 @@ import { useGame } from "../game/store";
 import { TRACK_W, sideOf, type Monaco } from "./data";
 import type { PlacedStop } from "./stops";
 import { look } from "./post";
+import { quality } from "./quality";
+
+// without sky reflections (weak GPUs) the sky light carries the ambient fill they gave, so it runs brighter
+const LITE = !quality().reflections;
+const SKY_FILL = LITE ? 1.5 : 1;
+// the reflections also brought the blue of the sky into every shadow; without them the warm sky light alone
+// turned the city orange, so it is cooled towards that blue instead
+const LITE_SKY = new THREE.Color("#9fb7d4");
+const LITE_GROUND = new THREE.Color("#8a8780");
 import { ghost, ghostRec, saveGhost } from "./ghost";
 import { SUN, dusk, moodNow } from "./mood";
 
@@ -59,6 +68,8 @@ const GRIP = 38; // m/s^2 lateral, ~3.9 g
 const WHEELBASE = 3.6;
 const STEER_MAX = 0.55;
 const LAT_ASSIST = 22; // m/s^2 the corner assist plans for (below the tyres' real limit, so it feels safe)
+// hands off, the car plans bends well inside the grip, so it never slides (no squeal, no tyre smoke)
+const LAT_AUTO = 16;
 const ASSIST_BRAKE = 14; // m/s^2 the assist allows for slowing before a bend
 const CLAMP = TRACK_W / 2 + 0.2; // car centre may ride the kerbs, not the Armco
 const SCALE = 1; // F1Model is built in real metres: 5.6 m long, 2 m wide
@@ -206,22 +217,32 @@ export default function Drive({
       const v = s.speed;
       const ds = m.track.lap / n;
 
-      // driving line assist: aim at a point down the road (keeping your lane, but off the Armco),
-      // so a keyboard tap turns into a smooth line instead of a zig-zag
+      // driving line: aim at a point down the road. Hands off, the car steers itself back to the middle
+      // of the road and round every bend (so throttle alone drives the lap); with a key held it keeps
+      // your lane, off the Armco, so a tap turns into a smooth line instead of a zig-zag
       let assist = 0;
+      let auto = 0;
+      let autoKappa = 0;
       if (v > 2) {
         const i0 = s.idx;
         sideOf(tans[i0], side);
         const lat0 = (s.x - pts[i0].x) * side.x + (s.z - pts[i0].z) * side.z;
-        const keep = THREE.MathUtils.clamp(lat0, -(TRACK_W / 2 - 1.6), TRACK_W / 2 - 1.6);
-        const k = (i0 + Math.round(Math.max(7, (v * 0.55) / ds))) % n;
+        const keep = steerIn !== 0 ? THREE.MathUtils.clamp(lat0, -(TRACK_W / 2 - 1.6), TRACK_W / 2 - 1.6) : 0;
+        const k = (i0 + Math.round(Math.max(7, (v * (steerIn !== 0 ? 0.55 : 0.7)) / ds))) % n;
         sideOf(tans[k], v3);
         const ax = pts[k].x + v3.x * keep - s.x;
         const az = pts[k].z + v3.z * keep - s.z;
         const diff = wrap(Math.atan2(ax, az) - s.heading);
-        if (Math.abs(diff) < Math.PI / 2) assist = THREE.MathUtils.clamp(diff * 1.8, -1, 1);
+        if (Math.abs(diff) < Math.PI / 2) {
+          assist = THREE.MathUtils.clamp(diff * 1.8, -1, 1);
+          // hands off: pure pursuit, the arc through the aim point. Turning the wheel only as far as that
+          // arc needs keeps the tyres inside their grip (a proportional pull went to full lock and slid)
+          const kappa = (2 * Math.sin(diff)) / Math.max(4, Math.hypot(ax, az));
+          autoKappa = Math.abs(kappa);
+          auto = THREE.MathUtils.clamp(Math.atan(kappa * WHEELBASE) / (STEER_MAX / (1 + v / 38)), -1, 1);
+        }
       }
-      const target = steerIn !== 0 ? THREE.MathUtils.clamp(steerIn + assist * 0.15, -1, 1) : assist * 0.45;
+      const target = steerIn !== 0 ? THREE.MathUtils.clamp(steerIn + assist * 0.15, -1, 1) : auto;
       // keys ramp the wheel in quickly and let it centre a little faster
       const rate = steerIn !== 0 ? 7 : 9;
       s.steer += (target - s.steer) * Math.min(1, dt * rate);
@@ -237,16 +258,21 @@ export default function Drive({
           const turn = Math.acos(THREE.MathUtils.clamp(tans[i1].x * tans[i2].x + tans[i1].z * tans[i2].z, -1, 1));
           if (turn < 0.02) continue;
           const r = (8 * ds) / turn;
-          const vCorner = Math.sqrt(LAT_ASSIST * r);
+          const vCorner = Math.sqrt((steerIn !== 0 ? LAT_ASSIST : LAT_AUTO) * r);
           cornerCap = Math.min(cornerCap, Math.sqrt(vCorner * vCorner + 2 * ASSIST_BRAKE * j * ds));
         }
       }
+      // hands off, also respect the bend the car is turning through right now (the look-ahead above
+      // reads tight corners like Portier and the harbour hairpin as gentler than they are)
+      if (driving && steerIn === 0 && autoKappa > 1e-3) cornerCap = Math.min(cornerCap, Math.max(9, Math.sqrt(LAT_AUTO / autoKappa)));
       const over = v - cornerCap;
       const throttle = driving && input.up && over < 0 ? 1 : 0;
       tele.throttle = throttle;
       // after the flag the car coasts to a stop on its own
       const brakeIn = driving ? (input.down ? 1 : 0) : s.speed > 0.5 ? 0.35 : 0;
-      const brake = Math.max(brakeIn, over > 3 ? Math.min(0.3, over / 20) : 0);
+      // the corner plan assumes ASSIST_BRAKE (~0.55 of full brakes at speed); a weaker cap arrived too fast
+      // and slid through the harbour hairpin. 0.6 stays under the 0.9 that locks the wheels.
+      const brake = Math.max(brakeIn, over > 1 ? Math.min(0.6, over / 10) : 0);
       // drag always opposes the direction of travel (a reversing car slows too, it doesn't creep backwards)
       const drag = (0.00072 * v * v + 0.4) * Math.sign(v);
       // |v|: a negative number to the power 2.2 is NaN, which used to break the car after reversing
@@ -489,9 +515,9 @@ export default function Drive({
     const md = moodNow();
     if (sky) {
       // the sky's cool blue gives way to the warm sodium strips overhead
-      sky.intensity = md.hemiIntensity * (1 - 0.35 * s.tunnel);
-      sky.color.set(md.hemiSky).lerp(TUNNEL_SKY, s.tunnel);
-      sky.groundColor.set(md.hemiGround).lerp(TUNNEL_GROUND, s.tunnel);
+      sky.intensity = md.hemiIntensity * SKY_FILL * (1 - 0.35 * s.tunnel);
+      sky.color.set(md.hemiSky).lerp(LITE_SKY, LITE ? 0.5 : 0).lerp(TUNNEL_SKY, s.tunnel);
+      sky.groundColor.set(md.hemiGround).lerp(LITE_GROUND, LITE ? 0.45 : 0).lerp(TUNNEL_GROUND, s.tunnel);
     }
     (state.scene as any).environmentIntensity = 0.6 * (1 - 0.92 * s.tunnel) * (md.end ? 1 - 0.45 * dusk.t : 1); // no blue sky to reflect underground
     // eye adaptation: the eye opens up in the dark tunnel (quickly) and closes again only slowly after
@@ -513,14 +539,43 @@ export default function Drive({
   });
 
   return (
-    <group ref={car}>
+    <group ref={car} name="player-car">
       <F1Car
         kmh={() => tele.kmh}
         scale={SCALE}
         gloss
       />
       <Paddock position={[-2.4, 0, 0.6]} rotation={[0, -0.5, 0]} scale={STAND_SCALE} />
+      {!quality().realShadows && <BlobShadow />}
     </group>
+  );
+}
+
+/** Soft painted shadow under the car, for weak GPUs that run without real-time shadow maps (quality.realShadows):
+ *  without it the car floats above the road. One transparent quad, so it costs next to nothing. */
+function BlobShadow() {
+  const material = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 128;
+    const x = c.getContext("2d")!;
+    x.scale(1, 2); // stretch a round falloff into the car's long footprint
+    const g = x.createRadialGradient(32, 32, 4, 32, 32, 32);
+    g.addColorStop(0, "rgba(0,0,0,0.62)");
+    g.addColorStop(0.55, "rgba(0,0,0,0.38)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = g;
+    x.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    // drawn over the road (which uses polygon offsets down to -8), never writing depth
+    return new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -12 });
+  }, []);
+  useEffect(() => () => { material.map?.dispose(); material.dispose(); }, [material]);
+  return (
+    <mesh rotation-x={-Math.PI / 2} position-y={0.03} renderOrder={5} material={material}>
+      <planeGeometry args={[2.7, 6.4]} />
+    </mesh>
   );
 }
 

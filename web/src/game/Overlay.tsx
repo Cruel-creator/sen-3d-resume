@@ -56,13 +56,13 @@ export function StopCard() {
   const close = useGame((s) => s.closeStop)
   const pinned = useGame((s) => s.pinned)
   const stop = STOPS.find((s) => s.id === id)
-  // a card met on track closes itself after 3.5 s so it never sits over the car for long; hovering pauses
-  // it, and a card reopened from the progress list stays until it is closed
+  // a card met on track closes itself after 9 s, long enough to read it through (3.5 s closed it
+  // mid-sentence); hovering pauses it, and a card reopened from the progress list stays until it is closed
   const [hold, setHold] = useState(false)
   useEffect(() => setHold(false), [id])
   useEffect(() => {
     if (!stop || hold || pinned) return
-    const t = window.setTimeout(close, 3500)
+    const t = window.setTimeout(close, 9000)
     return () => window.clearTimeout(t)
   }, [stop, close, hold, pinned])
   if (!stop) return null
@@ -236,12 +236,14 @@ export function Intro() {
         </p>
         <div className="gp-keys gp-keys-touch">
           <span>
-            <kbd>◀</kbd>
-            <kbd>▶</kbd> steer
+            Hold <kbd>Throttle</kbd>: the car steers itself
           </span>
           <span>
-            <kbd>Throttle</kbd>
-            <kbd>Brake</kbd> drive
+            <kbd>◀</kbd>
+            <kbd>▶</kbd> steer yourself (optional)
+          </span>
+          <span>
+            <kbd>Brake</kbd> slow down
           </span>
           <span>
             <kbd>↺</kbd> back on track
@@ -250,8 +252,8 @@ export function Intro() {
         </div>
         <div className="gp-keys gp-keys-kb">
           <span>
-            <kbd>W</kbd>
-            <kbd>↑</kbd> gas
+            Hold <kbd>W</kbd>
+            <kbd>↑</kbd>: the car steers itself
           </span>
           <span>
             <kbd>S</kbd>
@@ -259,7 +261,7 @@ export function Intro() {
           </span>
           <span>
             <kbd>A</kbd>
-            <kbd>D</kbd> steer
+            <kbd>D</kbd> steer yourself (optional)
           </span>
           <span>
             <kbd>R</kbd> back on track
@@ -271,6 +273,9 @@ export function Intro() {
           </button>
           <a className="gp-btn" href={RESUME_HREF}>
             Skip to résumé
+          </a>
+          <a className="gp-btn" href={`${import.meta.env.BASE_URL}cv/Chirag-Golechha-CV.pdf`} download="Chirag-Golechha-CV.pdf">
+            Download CV
           </a>
         </div>
       </div>

@@ -330,6 +330,14 @@ export default function World({ m }: { m: Monaco }) {
       yacht: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.1 }),
       mountains: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: false }),
     }
+    if (!quality().reflections) {
+      // without sky reflections (weak GPUs) metal has nothing to mirror and renders near black, so the
+      // fences, rails and posts turn to painted steel; the asphalt's relief and warm tint, which the
+      // reflected sky used to cool down, are toned back so the road reads grey rather than orange
+      for (const mat of Object.values(out)) if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) (mat as THREE.MeshStandardMaterial).metalness = 0
+      out.asphalt.normalScale.set(0.08, 0.08)
+      out.asphalt.color.set('#c9ccd2')
+    }
     // real aggregate under the painted lines: the canvas map keeps the markings, the photo adds the stone
     patchFacade(out.walls)
     patchTowerWindows(out.tower)

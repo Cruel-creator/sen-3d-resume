@@ -198,10 +198,10 @@ function ProceduralModel({ kmh, driver, scale = 1 }: { kmh: () => number; driver
     // low metalness: a gloss-black car must stay black under a bright Riviera sky, not turn silver
     const paint = (color: string) =>
       new THREE.MeshPhysicalMaterial({ color, metalness: 0, roughness: 0.5, clearcoat: 0.45, clearcoatRoughness: 0.2, envMapIntensity: 0.3 })
-    // Livery: gloss black over exposed carbon, a silver nose panel and teal (mint) pinstripes, in the
+    // Livery: lavender over exposed carbon, a silver nose panel and teal (mint) pinstripes, in the
     // spirit of the reference cars but with the CG 27 palette and no team or sponsor marks.
     return {
-      body: paint(PALETTE.ink),
+      body: paint(LIVERY),
       silver: new THREE.MeshPhysicalMaterial({ color: '#b8bdc4', metalness: 0.75, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.06 }),
       mint: paint(PALETTE.mint),
       carbon: new THREE.MeshStandardMaterial({ color: '#0f1012', roughness: 0.5, metalness: 0.1, envMapIntensity: 0.5 }),
@@ -485,6 +485,8 @@ roughnessFactor *= 0.7 + 0.6 * (1.0 - wv);`)
 
 /** Shiny metal parts keep a strong environment reflection; everything else stays dark under bright skies. */
 const BRIGHT = new Set(['silver', 'rim_lip'])
+/** Body colour: a deeper cut of PALETTE.lavender, so low sun does not wash it out to white. */
+const LIVERY = '#8a78ee'
 
 /**
  * `gloss`: the scene has soft studio reflections (Chirag GP), so the paint can keep a real
@@ -519,14 +521,16 @@ function GlbModel({ kmh, gloss = false }: { kmh: () => number; gloss?: boolean }
         mat.metalness = 0.1
       }
       if (mat.name === 'tyre') mat.roughness = 0.88
+      // body in the site's lavender (the "GP" of the title) rather than gloss black: black vanished against
+      // the dark road and shaded streets, and read as another team's livery
+      if (mat.name === 'paint_black') mat.color.set(LIVERY)
       // Studio clearcoat (1.0) mirrors the whole Riviera sky and turns gloss black grey; soften it to
       // the values the procedural car was tuned to.
       const phys = mat as THREE.MeshPhysicalMaterial
       if (gloss) {
         if (mat.name === 'paint_black') {
-          // deep lacquer: dark base, mirror-like coat that picks up the studio strips
-          mat.color.set('#050608')
-          mat.roughness = 0.5
+          // lacquer: mirror-like coat over the lavender base that picks up the studio strips
+          mat.roughness = 0.42
           mat.metalness = 0
           if (phys.isMeshPhysicalMaterial) {
             phys.clearcoat = 1

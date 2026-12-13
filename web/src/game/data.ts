@@ -54,9 +54,9 @@ export const STOPS: Stop[] = [
   },
   {
     id: 'apclub',
-    t: 0.6,
+    t: 0.5,
     corner: 'T2',
-    place: 'Casino',
+    place: 'Portier', // halfway round: Casino sat too soon after T1
     title: 'ApClub',
     sub: 'Operations Executive · Mar 2025–now · Bengaluru',
     stat: '₹7L → ₹26L / MONTH',

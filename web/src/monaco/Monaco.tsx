@@ -87,13 +87,53 @@ function Ready({ onReady }: { onReady: () => void }) {
  * on the main thread (a multi-second freeze on phones); compileAsync lets the GPU driver do it in the
  * background where the browser supports that. The canvas stays paused until this finishes.
  */
+/**
+ * Weak GPUs (quality.reflections off): take the sky reflection off the scene, where every pixel of the city
+ * sampled it (about a quarter of the frame), and give it to the car alone, whose glossy paint needs it and
+ * which covers a small part of the screen. Runs before the shaders are built and again whenever a new
+ * lighting mood redraws the reflection, before that frame renders, so the city never compiles with it.
+ */
+function moveReflectionsToCar(scene: THREE.Scene) {
+  const env = scene.environment
+  if (!env) return
+  scene.environment = null
+  scene.getObjectByName('player-car')?.traverse((o: any) => {
+    for (const m of [].concat(o.material ?? [])) {
+      const mat = m as THREE.MeshStandardMaterial
+      if (!mat.isMeshStandardMaterial || mat.envMap === env) continue
+      if (!mat.envMap) mat.needsUpdate = true
+      mat.envMap = env
+    }
+  })
+}
+
+function CarOnlyReflections() {
+  const scene = useThree((s) => s.scene)
+  useFrame(() => moveReflectionsToCar(scene))
+  return null
+}
+
 function Warmup({ onDone }: { onDone: () => void }) {
   const { gl, scene, camera } = useThree()
   useEffect(() => {
     let live = true
-    gl.compileAsync(scene, camera)
+    // The scene is drawn into the post-processing buffer, not the screen, so every material really runs
+    // with linear output. three picks the output variant from the bound render target, so compile with
+    // one bound: compiling for the screen built sRGB variants that were then thrown away and rebuilt one
+    // by one on the first frames (a ~9 s freeze on integrated GPUs). compile() itself is synchronous, so
+    // the target can be unbound right after the call.
+    if (!quality().reflections) moveReflectionsToCar(scene)
+    const target = new THREE.WebGLRenderTarget(1, 1)
+    const prev = gl.getRenderTarget()
+    gl.setRenderTarget(target)
+    const done = gl.compileAsync(scene, camera)
+    gl.setRenderTarget(prev)
+    done
       .catch(() => {})
-      .finally(() => live && onDone())
+      .finally(() => {
+        target.dispose()
+        if (live) onDone()
+      })
     return () => {
       live = false
     }
@@ -292,6 +332,10 @@ function Hud({ m, stops, cam, onCam }: { m: MonacoData; stops: PlacedStop[]; cam
         <a className="gp-btn small" href={RESUME_HREF}>
           Résumé
         </a>
+        {/* the PDF is what goes on record: one click from anywhere in the lap */}
+        <a className="gp-btn small" href={`${import.meta.env.BASE_URL}cv/Chirag-Golechha-CV.pdf`} download="Chirag-Golechha-CV.pdf">
+          CV (PDF)
+        </a>
         {/* touch only: the keyboard has R for this */}
         <button className="gp-btn small mc-reset" onClick={() => setInput('reset', true)} aria-label="Back on track">
           ↺ Back on track
@@ -378,7 +422,7 @@ export default function Monaco() {
       {m && (
         <Canvas
           frameloop={warm ? 'always' : 'never'}
-          shadows
+          shadows={q.realShadows}
           dpr={q.dpr}
           // canvas-level antialias is off: post-processing draws into its own (multisampled on high) target
           gl={{ antialias: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
@@ -394,6 +438,8 @@ export default function Monaco() {
             {/* reflections come from the same sky, so the sea mirrors what you see (no HDR download) */}
             {/* keyed by mood: the reflection cube is drawn once, so a new mood redraws it (the evening's
                 sunset dims it from Drive.tsx instead: redrawing it during the race cost ~40% of the frame rate) */}
+            {/* weak GPUs keep these reflections on the car only (CarOnlyReflections); Drive.tsx brightens the
+                sky light for the rest of the city instead */}
             <Environment key={moodId} resolution={q.tier === 'high' ? 128 : 64} environmentIntensity={0.6}>
               <Sky sunPosition={[sun.x, sun.y, sun.z]} {...sky} distance={1000} />
             </Environment>
@@ -427,6 +473,7 @@ export default function Monaco() {
           </Suspense>
           <Post tier={q.tier} />
           <Governor min={q.minDpr} max={Math.min(q.dpr[1], window.devicePixelRatio || 1)} />
+          {!q.reflections && <CarOnlyReflections />}
           {/* last, so everything above is in the scene when it compiles */}
           <Warmup onDone={() => setWarm(true)} />
         </Canvas>
