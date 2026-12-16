@@ -6,21 +6,26 @@ import { signTexture } from './textures'
 import Mascot from './Mascot'
 import F1Model, { DRIVER_SCALE } from './F1Model'
 
-/** Chirag in the cockpit while racing. */
+/** Chirag in the cockpit while racing. Always mounted and only shown while racing: mounting him at the start
+ *  uploaded his ~40 meshes in the first frames of the race (a freeze on integrated GPUs). The loader
+ *  uploads him while hidden (primeUploads in Monaco.tsx). */
 function Driver() {
   const phase = useGame((s) => s.phase)
-  if (phase !== 'racing') return null
-  return <Mascot pose="drive" seated lookAtCamera={false} scale={DRIVER_SCALE} />
+  return (
+    <group visible={phase === 'racing'} userData={{ prime: true }}>
+      <Mascot pose="drive" seated lookAtCamera={false} scale={DRIVER_SCALE} />
+    </group>
+  )
 }
 
 /** Out of the car: waving hello on the intro, cheering on a P1 podium at the flag. Place it beside the car. */
 export function Paddock(props: ThreeElements['group']) {
   const phase = useGame((s) => s.phase)
   const one = useMemo(() => signTexture('P1', PALETTE.mint, PALETTE.ink, 256, 256, 150), [])
-  if (phase === 'racing') return null
   const podium = phase === 'finished'
+  // hidden rather than unmounted while racing, so the finish does not rebuild him (see Driver)
   return (
-    <group {...props}>
+    <group {...props} visible={phase !== 'racing'} userData={{ prime: true }}>
       {podium && (
         <group>
           <mesh position={[0, 0.5, 0]} castShadow receiveShadow>

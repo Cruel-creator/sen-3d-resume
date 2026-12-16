@@ -6,7 +6,8 @@
   --mint: #3ccf9a;
   --lav: #a99bf2;
   --lav-soft: #cfc6fa;
-  --glass: rgba(17, 19, 24, 0.78);
+  /* a touch more solid than the résumé's glass: the blur behind it is off here (below) */
+  --glass: rgba(17, 19, 24, 0.86);
   --mute: rgba(244, 241, 234, 0.74);
   --display: 'Bungee', 'Arial Black', sans-serif;
   --ui: 'Titillium Web', system-ui, sans-serif;
@@ -594,4 +595,13 @@
     bottom: auto;
     width: min(320px, 46vw);
   }
+}
+
+/* No background blur over the 3D view: the scene changes every frame, so the browser had to re-blur
+   under every button, panel and stop card on every frame (a real cost on integrated GPUs, and a hitch
+   as each card first appeared). The panels are near-solid, so the blur barely showed anyway. */
+.mc-root *,
+.mc-root *::before,
+.mc-root *::after {
+  backdrop-filter: none !important;
 }

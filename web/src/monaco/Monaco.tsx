@@ -113,32 +113,75 @@ function CarOnlyReflections() {
   return null
 }
 
+/**
+ * Uploads every mesh's buffers and every texture to the GPU, and builds their shaders, before the race. three.js
+ * does both the first time an object is drawn, so the city used to arrive in batches as the race camera swung
+ * round and the draw distance let far pieces in: ~150 geometries and ~20 textures in the first seconds of a
+ * lap, each batch a 100–400 ms freeze on integrated GPUs.
+ *
+ * revealLater shows, for one call, what is hidden now but will draw later: far pieces (draw distance, cull.ts)
+ * and Chirag in or beside the car (game/Car.tsx), with frustum culling off. Not every hidden object: some are
+ * never meant to draw, and drawing them all made loading 7× slower. It returns the undo.
+ */
+function revealLater(scene: THREE.Scene) {
+  const saved: [THREE.Object3D, boolean, boolean][] = []
+  scene.traverse((o) => {
+    saved.push([o, o.visible, o.frustumCulled])
+    o.frustumCulled = false
+    if (o.userData.far || o.userData.prime) o.visible = true
+  })
+  return () => {
+    for (const [o, visible, culled] of saved) {
+      o.visible = visible
+      o.frustumCulled = culled
+    }
+  }
+}
+
+/** Builds the shaders (in the background where the browser can), then draws everything once into a 1×1 target. */
+function warmPass(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+  const target = new THREE.WebGLRenderTarget(1, 1)
+  const prev = gl.getRenderTarget()
+  // The scene is drawn into the post-processing buffer, not the screen, so every material really runs with
+  // linear output. three picks the output variant from the bound render target, so compile with one bound:
+  // compiling for the screen built sRGB variants that were then thrown away and rebuilt one by one on the
+  // first frames (a ~9 s freeze on integrated GPUs). compileAsync collects its materials during the call.
+  let undo = revealLater(scene)
+  gl.setRenderTarget(target)
+  const done = gl.compileAsync(scene, camera)
+  gl.setRenderTarget(prev)
+  undo()
+  return done
+    .catch(() => {})
+    .then(() => {
+      undo = revealLater(scene)
+      gl.setRenderTarget(target)
+      gl.render(scene, camera)
+      gl.setRenderTarget(prev)
+      undo()
+      target.dispose()
+    })
+}
+
 function Warmup({ onDone }: { onDone: () => void }) {
   const { gl, scene, camera } = useThree()
   useEffect(() => {
     let live = true
-    // The scene is drawn into the post-processing buffer, not the screen, so every material really runs
-    // with linear output. three picks the output variant from the bound render target, so compile with
-    // one bound: compiling for the screen built sRGB variants that were then thrown away and rebuilt one
-    // by one on the first frames (a ~9 s freeze on integrated GPUs). compile() itself is synchronous, so
-    // the target can be unbound right after the call.
+    if (import.meta.env.DEV) Object.assign(window as any, { __mcGl: gl, __mcScene: scene })
     if (!quality().reflections) moveReflectionsToCar(scene)
-    const target = new THREE.WebGLRenderTarget(1, 1)
-    const prev = gl.getRenderTarget()
-    gl.setRenderTarget(target)
-    const done = gl.compileAsync(scene, camera)
-    gl.setRenderTarget(prev)
-    done
-      .catch(() => {})
-      .finally(() => {
-        target.dispose()
-        if (live) onDone()
-      })
+    warmPass(gl, scene, camera).then(() => live && onDone())
     return () => {
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // A second pass once the opening screen has drawn a few frames: the sky reflection and lighting are only
+  // final by then, and on full settings every shader depends on them, so pieces first seen mid-race (the stop
+  // gantries, the tunnel lights) were still building their shaders at the start line (200–450 ms freezes).
+  const frames = useRef(0)
+  useFrame(() => {
+    if (++frames.current === 30) warmPass(gl, scene, camera)
+  })
   return null
 }
 
@@ -426,6 +469,11 @@ export default function Monaco() {
           dpr={q.dpr}
           // canvas-level antialias is off: post-processing draws into its own (multisampled on high) target
           gl={{ antialias: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
+          // three asks the driver for every shader's error log the first time it is used, which waits for the
+          // shader to finish building: a 450 ms stall at the start line on integrated GPUs. Dev builds keep it.
+          onCreated={({ gl }) => {
+            gl.debug.checkShaderErrors = import.meta.env.DEV
+          }}
           camera={{ fov: 42, near: 0.5, far: 24000, position: [600, 300, 600] }}
         >
           {/* sea haze: distant hills and towers fade into a warm blue-grey */}

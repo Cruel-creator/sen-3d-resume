@@ -258,18 +258,32 @@ export default function Sound({ cam }: { cam: CamMode }) {
   const g = useRef<Graph | null>(null)
   const st = useRef({ load: 0, rpm: 0.3, swell: 0, cheer: 0, t: 0, gear: 1, popUntil: 0, nextPop: 0, nextGull: 0 })
 
-  // the race start is a user gesture, so the context may start then
+  // Building the sound graph takes ~140 ms (the audio device opens), which used to freeze the start line.
+  // So it is built while the start screen is idle and kept paused; the race start (a user gesture) starts it.
+  const make = () => {
+    if (g.current) return
+    try {
+      g.current = build()
+      g.current.ctx.suspend()
+      if (import.meta.env.DEV) (window as any).__snd = g.current
+    } catch {
+      g.current = null
+    }
+  }
   useEffect(() => {
-    if (phase === 'racing' && !g.current && enabled) {
-      try {
-        g.current = build()
-        if (import.meta.env.DEV) (window as any).__snd = g.current
-      } catch {
-        g.current = null
-      }
+    if (phase === 'racing' || phase === 'finished' || !enabled) return
+    const ric = (window as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => number) | undefined
+    const id = ric ? ric(make, { timeout: 3000 }) : window.setTimeout(make, 1500)
+    return () => ((window as any).cancelIdleCallback && ric ? (window as any).cancelIdleCallback(id) : clearTimeout(id))
+  }, [phase, enabled])
+  useEffect(() => {
+    if (phase === 'racing' && enabled) {
+      make()
+      // the starter sequence counts from here, not from when the graph was built
+      if (g.current) g.current.born = g.current.ctx.currentTime
     }
     if (phase === 'finished') st.current.cheer = 1
-    g.current?.ctx.resume()
+    if (phase === 'racing' || phase === 'finished') g.current?.ctx.resume()
   }, [phase, enabled])
 
   // the stands cheer each career stop as the car drives under its gantry
@@ -310,7 +324,7 @@ export default function Sound({ cam }: { cam: CamMode }) {
 
   useFrame((_, dtRaw) => {
     const a = g.current
-    if (!a) return
+    if (!a || (phase !== 'racing' && phase !== 'finished')) return
     const dt = Math.min(dtRaw, 0.1)
     const s = st.current
     s.t += dt
