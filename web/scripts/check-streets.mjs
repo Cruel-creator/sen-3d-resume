@@ -46,7 +46,7 @@ try {
   const {marina,model}=await component('Marina')
   const yachts=marina(m).map(boat=>validate(model(boat)))
   const air=validate((await component('HarbourLife')).airframe())
-  const booth=validate((await component('props')).marshalGeometry())
+  const booth=validate((await load('propGeometry')).marshalGeometry())
   const trees=Object.values(treeGeometries()).map(validate)
   console.log('PHASE_TWO',JSON.stringify({braking,straight,air,booth,trees,yachts,landmarks:landmarks.map(([,geo])=>validate(geo)).length}))
   const vegetation=validate(groves(mountains,m.bounds.minZ))

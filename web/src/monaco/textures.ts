@@ -525,12 +525,12 @@ export function asphaltTexture() {
   }
   g.putImageData(img, 0, 0)
   // sealed cracks: thin glossy-black tar lines wandering along and across the lane
-  g.strokeStyle = 'rgba(16,16,18,0.75)'
+  g.strokeStyle = 'rgba(16,16,18,0.43)'
   g.lineCap = 'round'
   for (let k = 0; k < 7; k++) {
-    g.lineWidth = 2 + r() * 2.5
+    g.lineWidth = 1 + r() * 1.8
     let x = 60 + r() * (W - 120)
-    let y = r() * H
+    let y = 58 + r() * (H - 440)
     g.beginPath()
     g.moveTo(x, y)
     const across = r() < 0.4
