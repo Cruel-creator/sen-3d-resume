@@ -1,3 +1,4 @@
+import clock from './casinoClock.json'
 import { useMemo } from 'react'
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -81,10 +82,15 @@ function build(m: Monaco, name: string, apex: number) {
       }
       box(0,7.45,0,11,.85,.75,navy)
       for(let j=-8;j<=8;j++) box(j*.61,7.45,-.4,.26,.26,.12,gold,Math.PI/4)
-      part(new T.CylinderGeometry(1.18,1.18,.38,24).rotateX(Math.PI/2),0,8,-.6,gold)
-      part(new T.CylinderGeometry(.99,.99,.4,24).rotateX(Math.PI/2),0,8,-.63,ivory)
-      box(.27,8.17,-.86,.65,.08,.05,navy,.55)
-      box(-.15,8.3,-.86,.08,.7,.05,navy,.46)
+      // Blender export, local forward +Z. Keep the whole arch in one draw.
+      for(const [paint, xyz, indices] of clock as [string, number[], number[]][]){
+        const mesh = new T.BufferGeometry()
+        mesh.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
+        mesh.setIndex(indices)
+        mesh.computeVertexNormals()
+        mesh.setAttribute('uv',new T.BufferAttribute(new Float32Array(xyz.length/3*2),2))
+        part(mesh,0,8,-.66,paint)
+      }
       break
     case 'Mirabeau':
       for(let j=-4;j<=4;j++){at(j*5);pole(6,5);box(6,4.9,0,.25,.15,5.1,ivory);box(6,4.25,0,.22,1.25,2.5,j%2?gold:red)}
