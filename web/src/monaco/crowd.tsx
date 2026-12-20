@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import type { Site } from './sites'
 import spectator from './spectator.json'
 import { CELL, bucket } from './cull'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -105,12 +106,12 @@ function detailedFan() {
   return merged
 }
 
-function detailedMaterial() {
+function detailedMaterial(walking=false) {
   const mat = new THREE.MeshStandardMaterial({ roughness: .82 })
-  mat.customProgramCacheKey = () => 'quay-fans-1'
+  mat.customProgramCacheKey = () => walking ? 'promenade-walk-1' : 'quay-fans-1'
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, uniforms)
-    sh.vertexShader = CHEER + `
+    sh.vertexShader = (walking ? '#define PROMENADE_WALK 1\n' : '') + CHEER + `
       attribute float aPart;
       attribute float aSeed;
       varying vec3 fanTint;
@@ -123,6 +124,14 @@ function detailedMaterial() {
       float ph=43.0*aSeed;
       float cheer=crowdCheer(instanceMatrix[3].xz);
       float response=smoothstep(.05,.85,cheer)*step(.34,fract(aSeed*9.23));
+      #ifdef PROMENADE_WALK
+        response=0.;
+        cheer=0.;
+        float route=uTime*(.42+.084*aSeed)+ph;
+        float speed=sin(route);
+        float stride=-sign(speed)*sin(13.4*cos(route))*smoothstep(.02,.42,abs(speed));
+        float facing=1.5707963*smoothstep(-.2,.2,speed)*2.-1.5707963;
+      #endif
       float hair=pow(fract(aSeed*9.1),3.);
       vec3 skin=mix(vec3(.82,.51,.35),vec3(.19,.085,.039),fract(aSeed*3.7));
       vec3 shirt=instanceColor.rgb;
@@ -137,6 +146,9 @@ function detailedMaterial() {
       if(aPart==2. || aPart==4. || aPart>11.){
         float side=mod(aPart,10.)==2.?1.:-1.;
         float wave=response*(side>0.?1.:step(.78,aSeed));
+        #ifdef PROMENADE_WALK
+          transformed.yz=vec2(1.41,0.)+fanTurn(transformed.yz-vec2(1.41,0.),side*.34*stride);
+        #endif
         float elbow=-.16-.43*fract(7.0*aSeed)-wave*.27;
         if(aPart>20.) transformed.yz=vec2(1.14,0.)+fanTurn(transformed.yz-vec2(1.14,0.),elbow);
         transformed.yz=vec2(1.41,0.)+fanTurn(transformed.yz-vec2(1.41,0.),-.08-wave*2.83);
@@ -150,7 +162,22 @@ function detailedMaterial() {
         if((aPart==8. && fract(aSeed*4.3)<.55)||(aPart==9. && fract(aSeed*7.1)<.35)) transformed=vec3(0.,1.62,0.);
       }
       transformed.x+=smoothstep(.85,1.5,position.y)*.032*sin(uTime*1.32+ph);
+      #ifdef PROMENADE_WALK
+        if(aPart==3. || aPart==6.) {
+          float stepAngle=sign(position.x)*.37*stride;
+          transformed.yz=vec2(.865,0.)+fanTurn(transformed.yz-vec2(.865,0.),-stepAngle);
+          transformed.y+=.05*max(0.,-sign(position.x)*cos(13.4*cos(route)))*(1.-smoothstep(.08,.48,position.y))*abs(speed);
+        }
+        transformed.y-=.044*stride*stride;
+        transformed.xz=fanTurn(transformed.xz,facing);
+        transformed.x+=2.83*cos(route);
+      #endif
       transformed.y+=response*.075*pow(max(0.,sin(uTime*5.7+ph)),2.);
+    `)
+    if(walking) sh.vertexShader=sh.vertexShader.replace('#include <beginnormal_vertex>', `
+      #include <beginnormal_vertex>
+      float turnPhase=uTime*(.42+.084*aSeed)+43.*aSeed;
+      objectNormal.xz=fanTurn(objectNormal.xz,3.1415926*smoothstep(-.2,.2,sin(turnPhase))-1.5707963);
     `)
     sh.fragmentShader='varying vec3 fanTint;\n'+sh.fragmentShader.replace('#include <color_fragment>','diffuseColor.rgb=fanTint;')
   }
@@ -204,6 +231,15 @@ function personMaterial() {
   return mat
 }
 
+// All cells in a group unmount together. Share immutable vertex and index
+// buffers, while keeping the per-instance seed attribute local to its cell.
+function sharedGeometry(src:THREE.BufferGeometry){
+  const geo=new THREE.BufferGeometry()
+  geo.setIndex(src.index)
+  for(const [key,a] of Object.entries(src.attributes)) geo.setAttribute(key,a)
+  return geo
+}
+
 export function Spectators({ people, level, max }: { people: Float32Array; level: Float32Array; max: number }) {
   // one instanced mesh per map square, so the stands behind the camera or far away are skipped (cull.ts)
   const mesh = useMemo(() => {
@@ -220,7 +256,7 @@ export function Spectators({ people, level, max }: { people: Float32Array; level
     const o = new THREE.Object3D()
     const col = new THREE.Color()
     for (const chunk of bucket(ids, (j) => [people[at(j)], people[at(j) + 2]], CELL)) {
-      const geo = base.clone()
+      const geo = sharedGeometry(base)
       const seeds = new Float32Array(chunk.length)
       const im = new THREE.InstancedMesh(geo, mat, chunk.length)
       chunk.forEach((j, n) => {
@@ -235,7 +271,7 @@ export function Spectators({ people, level, max }: { people: Float32Array; level
         seeds[n] = (j * 0.754877666) % 1
       })
       geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1))
-      const near = fine.clone()
+      const near = sharedGeometry(fine)
       near.setAttribute('aSeed', geo.getAttribute('aSeed') as THREE.InstancedBufferAttribute)
       cells.push({ im, near, far: geo })
       im.computeBoundingSphere()
@@ -279,4 +315,40 @@ export function Spectators({ people, level, max }: { people: Float32Array; level
   })
 
   return <primitive object={mesh.group} />
+}
+
+// Walk in local X along the reserved pavement. A fixed instance matrix and
+// expanded bounds let the existing distance culler handle the full route.
+export function Walkers({sites}:{sites:Site[]}){
+  const data=useMemo(()=>{
+    const group=new THREE.Group()
+    const mat=detailedMaterial(true)
+    const base=detailedFan()
+    const meshes:THREE.InstancedMesh[]=[]
+    const o=new THREE.Object3D()
+    for(const list of bucket(sites,s=>[s.x,s.z],105)){
+      const geo=sharedGeometry(base)
+      const seeds=new Float32Array(list.length)
+      const mesh=new THREE.InstancedMesh(geo,mat,list.length)
+      list.forEach(({x,y,z,yaw,seed},i)=>{
+        o.position.set(x,y,z)
+        o.rotation.y=yaw
+        o.updateMatrix()
+        mesh.setMatrixAt(i,o.matrix)
+        mesh.setColorAt(i,new THREE.Color(SHIRTS[seed%SHIRTS.length]))
+        seeds[i]=(seed*.618034)%1
+      })
+      geo.setAttribute('aSeed',new THREE.InstancedBufferAttribute(seeds,1))
+      mesh.computeBoundingSphere()
+      if(mesh.boundingSphere) mesh.boundingSphere.radius+=3.6
+      mesh.userData.far=108
+      mesh.receiveShadow=true
+      meshes.push(mesh)
+      group.add(mesh)
+    }
+    base.dispose()
+    return {group,mat,meshes}
+  },[sites])
+  useEffect(()=>()=>{for(const mesh of data.meshes){mesh.dispose();mesh.geometry.dispose()}data.mat.dispose()},[data])
+  return <primitive object={data.group} />
 }

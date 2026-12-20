@@ -107,7 +107,7 @@ export function grandstandGeometries(m: Monaco, buildings: Building[]) {
     return g
   }
   const { people, level } = spectators(m, blocked, chosen)
-  return { seats: mk(seat, seatUv), shell: mk(shell), roof: mk(roof), count: chosen.length, people, level }
+  return { chosen, seats: mk(seat, seatUv), shell: mk(shell), roof: mk(roof), count: chosen.length, people, level }
 }
 
 /**

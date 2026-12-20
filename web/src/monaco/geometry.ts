@@ -886,7 +886,10 @@ export function mountainGeometry(m: Monaco) {
     const depth = Math.max(0, (zEdge + 60 - z) / D) // 0 at the city edge, 1 far
     const edgeH = m.heightAt(THREE.MathUtils.clamp(x, m.bounds.minX, m.bounds.maxX), zEdge + 4)
     const ridge = fbm(x / 900 + .19 * vnoise(x/350,z/400), z / 700) + .052 * (fbm(x/170,z/210)-.5)
-    const h = edgeH - 8 + Math.pow(depth, 0.7) * (380 + 820 * ridge) + ridge * 40 * Math.min(1, depth * 8)
+    // Eroded gullies split the near foothills without shifting the city seam.
+    const channel = Math.abs(vnoise(x/265+ridge*.36,z/530)-.5)
+    const ravine = (1-THREE.MathUtils.smoothstep(channel,.015,.13))*THREE.MathUtils.smoothstep(depth,.01,.18)
+    const h = edgeH - 8 - ravine*43 + Math.pow(depth, 0.7) * (380 + 820 * ridge) + ridge * 40 * Math.min(1, depth * 8)
     // drop to the sea far east and west so the coast reads as a curve, not a wall
     const fall = THREE.MathUtils.smoothstep(Math.abs(x - 300), 2600, 4400)
     H[i] = h * (1 - fall) - 30 * fall

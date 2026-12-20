@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TRACK_W, sideOf, type Building, type Monaco } from './data'
+import { streetSites } from './sites'
+import { StreetLife } from './StreetLife'
 import { occupancy } from './dressing'
 
 const OFF = TRACK_W / 2 + 1.6 // the Armco line
@@ -208,8 +210,15 @@ function Instanced({ geometry, matrices, colors, material, cast }: { geometry: T
   return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} castShadow={cast} receiveShadow />
 }
 
-export default function StreetProps({ m, buildings, cast }: { m: Monaco; buildings: Building[]; cast: boolean }) {
+export default function StreetProps({ m, buildings, cast, stands, trees }: {
+  m: Monaco; buildings: Building[]; cast: boolean
+  stands: Parameters<typeof streetSites>[2]
+  trees: Record<'pine'|'cypress'|'bush', THREE.Matrix4[]>
+}) {
   const set = useMemo(() => placeProps(m, buildings), [m, buildings])
+  const sites = useMemo(() => streetSites(m, buildings, stands, [
+    ...set.scooters, ...set.bins, ...set.signs, ...set.marshals, ...trees.pine, ...trees.cypress, ...trees.bush,
+  ]), [m, buildings, stands, set, trees])
   const geo = useMemo(() => ({ scooter: scooterGeometry(), bin: binGeometry(), sign: signGeometry(), marshal: marshalGeometry() }), [])
   const mats = useMemo(
     () => ({
@@ -230,6 +239,7 @@ export default function StreetProps({ m, buildings, cast }: { m: Monaco; buildin
   )
   return (
     <>
+      <StreetLife sites={sites} high={cast} />
       <mesh geometry={set.zebra} material={mats.zebra} receiveShadow />
       <Instanced geometry={geo.scooter} matrices={set.scooters} colors={set.scooterColors} material={mats.props} cast={cast} />
       <Instanced geometry={geo.bin} matrices={set.bins} material={mats.props} cast={cast} />

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { BakedAo, Monaco } from './data'
+import { groves } from './groves'
 import { promenades } from './promenades'
 import palmAtlas from './palmAtlas'
 import HarbourLife from './HarbourLife'
@@ -74,7 +75,7 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
     const trees = treeMatrices(m, g.buildings, high ? 4200 : 1400)
     const s0 = { geo: treeGeometries(), trees, lamps: lampMatrices(m), lamp: lampGeometry(), lens: lampLens(), pool: lampPool(), roofs: rooftopGeometry(g.buildings), balconies: balconyGeometry(g.buildings) }
     // the rooftop kit and balconies are one mesh each across the whole city: cut them into culled tiles
-    return { ...s0, streetTiles: splitIntoTiles(promenades(m,g.buildings),120), roofTiles: splitIntoTiles(s0.roofs, TILE), slabTiles: splitIntoTiles(s0.balconies.slabs, TILE), railTiles: splitIntoTiles(s0.balconies.rails, TILE) }
+    return { ...s0, groves: high ? groves(g.mountains,m.bounds.minZ) : null, streetTiles: splitIntoTiles(promenades(m,g.buildings),120), roofTiles: splitIntoTiles(s0.roofs, TILE), slabTiles: splitIntoTiles(s0.balconies.slabs, TILE), railTiles: splitIntoTiles(s0.balconies.rails, TILE) }
   }, [m, g, high])
   const mats = useMemo(
     () => ({
@@ -100,6 +101,8 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
   })
   return (
     <>
+      {s.groves && <mesh geometry={s.groves} material={mats.tree} />}
+      <StreetProps m={m} buildings={g.buildings} cast={high} stands={g.stands} trees={s.trees.matrices} />
       <Trees geometry={s.geo.pine} matrices={s.trees.matrices.pine} colours={s.trees.colours.pine} material={mats.tree} far={1100} />
       <Trees geometry={s.geo.cypress} matrices={s.trees.matrices.cypress} colours={s.trees.colours.cypress} material={mats.tree} far={900} />
       <Trees geometry={s.geo.bush} matrices={s.trees.matrices.bush} colours={s.trees.colours.bush} material={mats.tree} far={450} />
@@ -191,6 +194,7 @@ function Sea({ fancy, m, yachts }: { fancy: boolean; m: Monaco; yachts: THREE.Ma
     return mat
   }, [fancy, tex, tex2, shore])
   useEffect(() => () => material.dispose(), [material])
+  useEffect(() => () => {tex.dispose();tex2.dispose()}, [tex,tex2])
   useEffect(() => () => shore.map.dispose(), [shore])
   // high tier: the city mirrored in the harbour. Every other frame the scene is drawn again, small, from a
   // camera mirrored below the water (clipped at the waterline, out to 1.5 km); the water samples it.
@@ -206,6 +210,8 @@ function Sea({ fancy, m, yachts }: { fancy: boolean; m: Monaco; yachts: THREE.Ma
             dir: new THREE.Vector3(),
             up: new THREE.Vector3(),
             frame: 0,
+            meanFrame: 1/60,
+            stride: 2,
           }
         : null,
     [fancy],
@@ -220,10 +226,16 @@ function Sea({ fancy, m, yachts }: { fancy: boolean; m: Monaco; yachts: THREE.Ma
       refl.rt.dispose()
     }
   }, [refl])
-  useFrame(({ gl, scene, camera }) => {
+  useFrame(({ gl, scene, camera },dt) => {
     if (!refl || !sea.current) return
     const c = camera as THREE.PerspectiveCamera
-    if (++refl.frame % 2 || c.position.y < 0.5) return
+    // Use the existing reflection for one more frame under sustained load.
+    // Hysteresis prevents oscillation near the threshold.
+    refl.meanFrame += .045*(Math.min(.065,dt)-refl.meanFrame)
+    if(refl.meanFrame>1/45) refl.stride=3
+    else if(refl.meanFrame<1/54) refl.stride=2
+    if (++refl.frame < refl.stride || c.position.y < 0.5) return
+    refl.frame=0
     const m = refl.cam
     m.fov = c.fov
     m.aspect = c.aspect
@@ -449,7 +461,7 @@ export default function World({ m }: { m: Monaco }) {
       <Instances geometry={postGeo} matrices={g.track.posts} material={mats.post} cast={false} far={350} />
       <Instances geometry={g.palm} matrices={g.palms} material={mats.palm} cast={city} far={800} />
       <Scenery m={m} g={g} high={q.tier === 'high'} />
-      <StreetProps m={m} buildings={g.buildings} cast={city} />
+
       <Instances geometry={g.yacht} matrices={g.yachts} material={mats.yacht} cast={city} far={1400} />
       <DrawDistance />
     </group>
