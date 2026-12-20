@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { BakedAo, Monaco } from './data'
+import Marina, { marina } from './Marina'
 import { buildWorld } from './build'
 import { quality } from './quality'
 import { patchCrowdSeats, Spectators } from './crowd'
@@ -27,7 +28,7 @@ function patchSwell(mat: THREE.MeshStandardMaterial) {
         #ifdef USE_INSTANCING
           vec3 ip = vec3(instanceMatrix[3]);
           float ph = ip.x * 0.13 + ip.z * 0.07;
-          transformed.y += sin(uTime * 0.7 + ph) * 0.12 + transformed.x * sin(uTime * 0.9 + ph * 1.7) * 0.03;
+          transformed.y += sin(uTime * 0.7 + ph) * 0.085 / max(1., length(instanceMatrix[1].xyz)) + transformed.x * sin(uTime * 0.9 + ph * 1.7) * 0.03;
         #endif`,
       )
   }
@@ -289,6 +290,8 @@ const ROAD_TILE: [number, number] = [2.5, 5]
 
 export default function World({ m }: { m: Monaco }) {
   const g = useMemo(() => buildWorld(m), [m])
+  const boats = useMemo(() => marina(m), [m])
+  const shadows = useMemo(() => [...g.yachts, ...boats.map(b=>b.mask)], [g,boats])
 
   const mats = useMemo(() => {
     // strong GPUs get the 1024-per-tile atlas; phones and integrated GPUs keep 512 (a quarter of the memory)
@@ -400,7 +403,8 @@ export default function World({ m }: { m: Monaco }) {
 
   return (
     <group>
-      <Sea fancy={q.fancySea} m={m} yachts={g.yachts} />
+      <Sea fancy={q.fancySea} m={m} yachts={shadows} />
+      <Marina boats={boats} />
       <Tiled tiles={t.terrain} material={mats.terrain} />
       <mesh geometry={g.mountains} material={mats.mountains} />
       <Tiled tiles={t.green} material={mats.green} />

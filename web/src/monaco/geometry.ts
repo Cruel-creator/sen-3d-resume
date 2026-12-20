@@ -716,17 +716,27 @@ export function palmGeometry() {
   }
   paint(trunk, '#8a6e4e')
   parts.push(trunk)
-  for (let k = 0; k < 9; k++) {
-    const frond = new THREE.PlaneGeometry(0.9, 4.2, 1, 4)
-    const fp = frond.getAttribute('position') as THREE.BufferAttribute
-    for (let i = 0; i < fp.count; i++) {
-      const y = fp.getY(i) + 2.1
-      fp.setXYZ(i, fp.getX(i) * (1 - y / 5), -(y * y) / 7, y)
+  // Uneven crown tiers, folded along each spine with a serrated silhouette.
+  // Two strips per leaf keep the shared instanced mesh affordable.
+  for(let k=0;k<13;k++){
+    const a=k*2.39996, crown=k/12, reach=4.15-1.8*crown+.28*Math.sin(k*7)
+    const coords:number[]=[], idx:number[]=[]
+    for(let j=0;j<=8;j++){
+      const t=j/8, width=(.035+.49*Math.sin(Math.PI*t)**.65)*(j%2?.79:1)
+      const y=9+(.84+crown*3.4)*Math.sin(t*1.67)-3.4*t*t*(1-crown*.57)
+      for(const side of [-1,0,1]){
+        coords.push(side*width+.19*Math.sin(t*3+k)*t,y-Math.abs(side)*width*.62,reach*t)
+      }
+      if(j) for(const n of [3*j-3,3*j-2])idx.push(n,n+3,n+1,n+1,n+3,n+4)
     }
-    frond.rotateY((k / 9) * Math.PI * 2)
-    frond.translate(0.9, 9, 0)
-    paint(frond, k % 2 ? '#4f7a35' : '#5f8c3e')
-    parts.push(frond)
+    const leaf=new THREE.BufferGeometry()
+    leaf.setAttribute('position',new THREE.Float32BufferAttribute(coords,3))
+    leaf.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(coords.length/3*2),2))
+    leaf.setIndex(idx)
+    leaf.computeVertexNormals()
+    leaf.rotateY(a).translate(.9,0,0)
+    paint(leaf,['#295336','#426832','#57793c','#709341'][Math.floor(crown*3.99)])
+    parts.push(leaf)
   }
   const g = mergeGeometries(
     parts.map((x) => (x.index ? x.toNonIndexed() : x)),
@@ -872,7 +882,7 @@ export function mountainGeometry(m: Monaco) {
     const z = p.getZ(i) - D / 2 + zEdge + 60
     const depth = Math.max(0, (zEdge + 60 - z) / D) // 0 at the city edge, 1 far
     const edgeH = m.heightAt(THREE.MathUtils.clamp(x, m.bounds.minX, m.bounds.maxX), zEdge + 4)
-    const ridge = fbm(x / 900, z / 700)
+    const ridge = fbm(x / 900 + .19 * vnoise(x/350,z/400), z / 700) + .052 * (fbm(x/170,z/210)-.5)
     const h = edgeH - 8 + Math.pow(depth, 0.7) * (380 + 820 * ridge) + ridge * 40 * Math.min(1, depth * 8)
     // drop to the sea far east and west so the coast reads as a curve, not a wall
     const fall = THREE.MathUtils.smoothstep(Math.abs(x - 300), 2600, 4400)
@@ -885,7 +895,9 @@ export function mountainGeometry(m: Monaco) {
   for (let i = 0; i < p.count; i++) {
     const slope = 1 - nrm.getY(i)
     const t = vnoise(p.getX(i) / 60, p.getZ(i) / 60)
-    tmpC.copy(scrub).lerp(scrub2, t).lerp(rock, Math.min(1, slope * 2.2 + Math.max(0, (H[i] - 700) / 500)))
+    const band = fbm(p.getX(i)/240, p.getZ(i)/130+H[i]/105)
+    const bare = THREE.MathUtils.smoothstep(slope+.26*band+Math.max(0,H[i]-580)/1200,.19,.52)
+    tmpC.copy(scrub).lerp(scrub2,t).lerp(rock,bare).multiplyScalar(.56+.45*t+.36*band)
     col[i * 3] = tmpC.r
     col[i * 3 + 1] = tmpC.g
     col[i * 3 + 2] = tmpC.b
