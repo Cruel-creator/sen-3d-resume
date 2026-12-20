@@ -132,8 +132,9 @@ function detailedMaterial() {
       if(aPart==6.) fanTint=mix(vec3(.026),vec3(.82),step(.43,aSeed));
       if(aPart==7.) fanTint=mix(vec3(.02,.012,.008),vec3(.4,.22,.1),hair);
       if(aPart==8.) fanTint=mix(shirt,vec3(.88,.83,.71),step(.56,aSeed));
+      if(aPart==10.) fanTint=vec3(.049,.024,.018);
       if(aPart==9.) fanTint=vec3(.012,.028,.04);
-      if(aPart==2. || aPart==4. || aPart>10.){
+      if(aPart==2. || aPart==4. || aPart>11.){
         float side=mod(aPart,10.)==2.?1.:-1.;
         float wave=response*(side>0.?1.:step(.78,aSeed));
         float elbow=-.16-.43*fract(7.0*aSeed)-wave*.27;
@@ -142,7 +143,7 @@ function detailedMaterial() {
         vec2 shoulder=vec2(side*.205,1.41);
         transformed.xy=shoulder+fanTurn(transformed.xy-shoulder,-side*wave*(.36+.24*sin(ph+uTime*5.1)));
       }
-      if(aPart==5. || (aPart>=7. && aPart<=9.)){
+      if(aPart==5. || (aPart>=7. && aPart<=11.)){
         float turn=dot(toCar,normalize(instanceMatrix[0].xyz));
         float angle=.14*sin(.94*uTime+ph)+cheer*.88*clamp(turn*.115,-1.,1.);
         transformed.xz=fanTurn(transformed.xz,-angle);
