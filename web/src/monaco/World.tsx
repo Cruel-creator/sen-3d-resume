@@ -354,6 +354,9 @@ export default function World({ m }: { m: Monaco }) {
     out.palm.emissive.setHex(0x070c04)
     if(quality().tier==='high') limestone(out.mountains)
     palmBreeze(out.palm,window.matchMedia('(prefers-reduced-motion: reduce)').matches ? { value: 0 } : swell.uTime)
+    if (quality().tier === 'high') {
+      for (const mat of [out.walls, out.tower]) mat.defines = { ...mat.defines, COASTAL_GLASS: 1 }
+    }
     patchFacade(out.walls)
     patchTowerWindows(out.tower)
     addDetailMap(out.asphalt, photoTexture('asphalt_track_diff_512.jpg', ROAD_TILE), 8.4)

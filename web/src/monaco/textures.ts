@@ -99,6 +99,12 @@ export function facadeAtlas(res: 1 | 2 = 1) {
       path(ctx, x, y, w, hh, arch)
       ctx.fill()
     }
+    // Keep curtains, blind masks and jamb shadows inside the masonry arch.
+    if (arch) for (const ctx of [g, k]) {
+      ctx.save()
+      path(ctx, x, y, w, hh, true)
+      ctx.clip()
+    }
     // a faint sky reflection streak across the pane
     g.fillStyle = 'rgba(190,205,215,0.10)'
     g.beginPath()
@@ -121,6 +127,7 @@ export function facadeAtlas(res: 1 | 2 = 1) {
     // soffit shadow inside the reveal and the shadowed jamb
     shade(x, y + (arch ? w / 2 : 0), w, 7, 0.45)
     shade(x, y, 4, hh, 0.3)
+    if (arch) for (const ctx of [g, k]) ctx.restore()
   }
   const frame = (x: number, y: number, w: number, hh: number) => {
     line(x + w / 2, y + 4, x + w / 2, y + hh, '#ece7dc', 0.7, 3, 88)
@@ -374,11 +381,20 @@ export function facadeAtlas(res: 1 | 2 = 1) {
         glass(sx, y + 40, sw, 74)
         box(sx + sw * 0.42, y + 46, sw * 0.16, 68, '#20282d', 0.3, 60) // door
         box(sx + sw * 0.42 + sw * 0.13, y + 78, 2, 8, '#c9b37a', 0.3, 120) // handle
+        // Paired pendant lamps and a counter behind each shop window.
+        for (const side of [.21, .79]) {
+          const mid = sx + sw * side
+          line(mid, y + 40, mid, y + 57, '#332c24', .72, 1)
+          box(mid - 7, y + 56, 14, 4, '#bc9559', .65)
+          box(mid - 5, y + 60, 10, 2, '#ffe4af', .72)
+          box(mid - sw * .19, y + 101, sw * .38, 13, '#5c4130', .82)
+          box(mid - sw * .19, y + 100, sw * .38, 2, '#dfc59b', .68)
+        }
         // window display: shelves of goods
         for (let p = 0; p < 9; p++)
-          box(sx + 8 + r() * (sw * 0.4 - 16), y + 74 + r() * 26, 6 + r() * 12, 6 + r() * 12, pick(['#d9c9a8', '#a8463a', '#e8e2d4', '#5b6c74', '#c9a24a', '#7d8a5a']), 0.7)
+          box(sx + 8 + r() * (sw * 0.4 - 16), y + 84 + r() * 5, 6 + r() * 12, 12 + r() * 4, pick(['#d9c9a8', '#a8463a', '#e8e2d4', '#5b6c74', '#c9a24a', '#7d8a5a']), 0.7)
         for (let p = 0; p < 9; p++)
-          box(sx + sw * 0.6 + r() * (sw * 0.4 - 16), y + 74 + r() * 26, 6 + r() * 12, 6 + r() * 12, pick(['#d9c9a8', '#a8463a', '#e8e2d4', '#5b6c74', '#c9a24a', '#7d8a5a']), 0.7)
+          box(sx + sw * 0.6 + r() * (sw * 0.4 - 16), y + 84 + r() * 5, 6 + r() * 12, 12 + r() * 4, pick(['#d9c9a8', '#a8463a', '#e8e2d4', '#5b6c74', '#c9a24a', '#7d8a5a']), 0.7)
         line(sx, y + 40, sx, y + 114, post, 0.6, 5, 170)
         line(sx + sw, y + 40, sx + sw, y + 114, post, 0.6, 5, 170)
         const col = pick(AWNINGS)
@@ -402,6 +418,14 @@ export function facadeAtlas(res: 1 | 2 = 1) {
         const x = ox + b * 128 + 22
         shade(x - 5, y + 18, 94, 96, 0.3)
         glass(x, y + 22, 84, 92, true)
+        // Bronze fanlight above a pair of glazed doors.
+        for (let spoke = 1; spoke <= 5; spoke++) {
+          const angle = spoke * Math.PI / 6
+          line(x + 42, y + 64, x + 42 + 41 * Math.cos(angle), y + 64 - 41 * Math.sin(angle), '#a68b61', .73, 2, 94)
+        }
+        box(x, y + 63, 84, 3, '#776147', .72, 106)
+        for (const post of [9, 41, 73]) box(x + post, y + 66, 2, 48, '#776147', .72, 106)
+        for (const handle of [37, 45]) box(x + handle, y + 83, 1.5, 12, '#e8c386', .7, 116)
         box(x + 36, y + 12, 12, 16, '#f6f1e6', 0.9, 222)
         // lantern bracket between arches
         if (b > 0) {
@@ -411,9 +435,19 @@ export function facadeAtlas(res: 1 | 2 = 1) {
         }
       }
     } else {
-      // continuous shopfront with a fascia band (abstract lettering, no real names)
-      box(ox, y + 16, S, 22, '#2b3236', 0.5, 200)
-      for (let s = 0; s < 3; s++) box(ox + 30 + s * 170 + r() * 30, y + 22, 60 + r() * 50, 10, '#e9e4d6', 0.6, 210)
+      // Keep the seeded sequence stable for the remaining atlas tiles.
+      box(ox, y + 16, S, 22, '#233834', .82, 200)
+      for (let s = 0; s < 3; s++) {
+        r()
+        r()
+        g.save()
+        g.fillStyle = '#f1d6a2'
+        g.font = 'bold 13px Georgia, serif'
+        g.textAlign = 'center'
+        g.fillText(['GALERIE', 'CAFÉ DU PORT', 'ATELIER'][s], ox + (s + .5) * S / 3, y + 32)
+        g.restore()
+      }
+      box(ox, y + 37, S, 1, '#c8a875', .7)
       shade(ox, y + 38, S, 6, 0.3)
       glass(ox + 6, y + 44, S - 12, 70)
       for (let m = 0; m <= 4; m++) line(ox + 6 + m * 125, y + 44, ox + 6 + m * 125, y + 114, '#9aa1a6', 0.35, 4, 170)
@@ -685,6 +719,10 @@ export function towerTexture() {
       const x = bx * 32
       g.fillStyle = '#d9d6cf'
       g.fillRect(x, y + 22, 3, 86)
+      k.fillStyle = 'rgb(200,200,200)'
+      k.fillRect(x, y + 22, 3, 86)
+      g.fillStyle = 'rgba(12,23,31,.32)'
+      g.fillRect(x + 3, y + 22, 2, 86)
       if (r() > 0.7) {
         g.fillStyle = r() > 0.5 ? '#e9e2d0' : '#c9c2b2'
         const bh = 30 + r() * 50
@@ -693,6 +731,16 @@ export function towerTexture() {
         k.fillRect(x + 3, y + 22, 29, bh)
       }
     }
+    // Recess under the balcony above, with a narrow bronze transom.
+    const lip = g.createLinearGradient(0, y + 22, 0, y + 43)
+    lip.addColorStop(0, 'rgba(15,20,26,.52)')
+    lip.addColorStop(1, 'rgba(15,20,26,0)')
+    g.fillStyle = lip
+    g.fillRect(0, y + 22, 512, 21)
+    g.fillStyle = '#786f61'
+    g.fillRect(0, y + 41, 512, 2)
+    k.fillStyle = '#bbb'
+    k.fillRect(0, y + 41, 512, 2)
     // sky reflection
     g.fillStyle = 'rgba(255,255,255,0.10)'
     g.fillRect(0, y + 22, 512, 20)
@@ -896,6 +944,23 @@ export const night = { value: 0 }
 const WINDOW_GLSL = `
 uniform float uNight;
 float winHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// Approximate a reflected coastal skyline in world space. No scene capture.
+vec3 coastalGlass(vec3 eye, vec3 n, float glass) {
+  #ifdef COASTAL_GLASS
+    float weight = glass * (1.0 - smoothstep(60.0, 155.0, length(eye))) * (1.0 - .95*uNight);
+    if (weight < .005) return vec3(0.0);
+    vec3 viewDir = normalize(eye);
+    vec3 ray = reflect(-viewDir, n) * mat3(viewMatrix);
+    float grazing = 1.0 - clamp(dot(n, viewDir), 0.0, 1.0);
+    float ridge = .105 + .058*sin(ray.x*11.0+ray.z*6.0) + .026*sin(ray.z*29.0-ray.x*17.0);
+    float sky = smoothstep(ridge-.018, ridge+.018, ray.y);
+    vec3 blue = mix(vec3(.74,.81,.85),vec3(.21,.46,.74),smoothstep(.08,.72,ray.y));
+    vec3 coast = mix(vec3(.065,.10,.13),vec3(.23,.29,.33),smoothstep(-.1,.1,ray.y));
+    return mix(coast,blue,sky) * weight * (.085 + .34*grazing*grazing);
+  #else
+    return vec3(0.0);
+  #endif
+}
 vec3 windowGlow(vec2 uv, vec2 cells, float glass, float salt) {
   // by day (uNight 0, the same for every pixel) skip the whole thing: the branch is free
   if (uNight < 0.001 || glass < 0.01) return vec3(0.0);
@@ -934,6 +999,7 @@ float glassK = 1.0;
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 #ifdef USE_ROUGHNESSMAP
+  totalEmissiveRadiance += coastalGlass(vViewPosition, normal, glassK);
   totalEmissiveRadiance += windowGlow(vRoughnessMapUv, vec2(16.0, 4.0), glassK, floor(vBlock+.5));
 #endif`,
       )
@@ -989,6 +1055,7 @@ float glassK = 0.0;
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 #ifdef USE_ROUGHNESSMAP
+  totalEmissiveRadiance += coastalGlass(vViewPosition, normal, glassK);
   totalEmissiveRadiance += windowGlow(vRoughnessMapUv, vec2(4.0, 4.0), glassK, vVar * 13.0);
 #endif`,
       )
