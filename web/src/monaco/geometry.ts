@@ -546,7 +546,10 @@ export function trackGeometries(m: Monaco) {
   const H = 7
   const BANDS: [number, number, THREE.Color][] = [
     [0, 0.9, new THREE.Color('#221f1c')],
-    [0.9, 4.6, new THREE.Color('#6b655a')],
+    [0.9, 1.68, new THREE.Color('#78746e')],
+    [1.68, 1.86, new THREE.Color('#90382a')],
+    [1.86, 1.95, new THREE.Color('#cf965a')],
+    [1.95, 4.6, new THREE.Color('#81796d')],
     [4.6, H, new THREE.Color('#312d29')],
   ]
   const CEIL = new THREE.Color('#1b1917')
@@ -575,6 +578,14 @@ export function trackGeometries(m: Monaco) {
           const up = 0.75 + 0.25 * (h1 / H)
           cp.copy(col).multiplyScalar(kp * up)
           cq.copy(col).multiplyScalar(kq * up)
+          // Daylight from the harbour gradually cools the last 60 metres.
+          const cool = THREE.MathUtils.smoothstep(i,b-30,b)
+          if (cool > 0) {
+            cp.b *= 1+cool*.72
+            cq.b *= 1+cool*.72
+            cp.g *= 1+cool*.34
+            cq.g *= 1+cool*.34
+          }
           // a = p bottom, b = p top, c = q bottom, d = q top; colour runs along the length (p -> q)
           tunnelWalls.push(px, p.y + h0, pz, qx, q.y + h0, qz, qx, q.y + h1, qz, px, p.y + h0, pz, qx, q.y + h1, qz, px, p.y + h1, pz)
           for (const c of [cp, cq, cq, cp, cq, cp]) tunnelCol.push(c.r, c.g, c.b)
@@ -756,16 +767,32 @@ export function yachtGeometry() {
   stripe.scale(1.01, 1, 1.01)
   stripe.translate(0, 0.0, 0)
   paint(stripe, '#1d2a44')
-  const deck1 = new THREE.BoxGeometry(0.17, 0.05, 0.5)
-  deck1.translate(0, 0.095, -0.08)
-  paint(deck1, '#f2f2ee')
-  const glass = new THREE.BoxGeometry(0.175, 0.022, 0.42)
-  glass.translate(0, 0.1, -0.06)
-  paint(glass, '#22313b')
-  const deck2 = new THREE.BoxGeometry(0.13, 0.04, 0.3)
-  deck2.translate(0, 0.14, -0.12)
-  paint(deck2, '#fbfbf8')
-  const g = mergeGeometries([hull, stripe, deck1, glass, deck2].map((x) => (x.index ? x.toNonIndexed() : x)), false)!
+  // White overhangs, recessed tinted bands and aft teak decks. All boats
+  // still share one geometry; no transparent surfaces or extra material passes.
+  const parts: THREE.BufferGeometry[] = [hull,stripe]
+  function cabin(w:number,h:number,d:number,y:number,z:number,color:string,taper=0) {
+    const geo=new THREE.BoxGeometry(w,h,d)
+    const v=geo.getAttribute('position')
+    for(let i=0;i<v.count;i++){
+      if(v.getY(i)>0) v.setXYZ(i,v.getX(i)*(1-taper),v.getY(i),v.getZ(i)*(1-taper))
+    }
+    geo.translate(0,y,z)
+    paint(geo,color)
+    parts.push(geo)
+  }
+  cabin(.196,.005,.26,.072,-.35,'#b78b62')
+  cabin(.162,.009,.045,.024,-.52,'#e2d7c8')
+  for(let level=0;level<2;level++){
+    const y=.07+level*.056, w=.187-level*.04, d=.54-level*.18
+    cabin(w,.014,d,y+.007,-.067,'#e2e6e6')
+    cabin(w,.035,d,y+.031,-.067,'#193746',.135)
+    cabin(w+.013,.009,d+.024,y+.052,-.087,'#fffaf0')
+  }
+  cabin(.073,.036,.048,.196,-.14,'#fafaf6',.32)
+  cabin(.105,.009,.014,.221,-.14,'#172f46')
+  cabin(.006,.069,.006,.232,-.14,'#f4efe4')
+  cabin(.043,.023,.004,.251,-.14,'#c32738')
+  const g = mergeGeometries(parts.map(x=>x.index?x.toNonIndexed():x),false)!
   g.computeVertexNormals()
   return g
 }

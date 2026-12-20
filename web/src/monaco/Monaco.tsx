@@ -56,6 +56,7 @@ function Governor({ min, max }: { min: number; max: number }) {
       g.skip-- // ignore the first seconds (textures uploading, shaders finishing)
       return
     }
+    if (fps <= 58) g.good = 0
     if (fps < 50 && g.dpr > min) {
       g.dpr = Math.max(min, g.dpr * (fps < 35 ? 0.8 : 0.9))
       g.good = 0
