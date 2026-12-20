@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import spectator from './spectator.json'
 import { CELL, bucket } from './cull'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useGame } from '../game/store'
@@ -21,7 +22,7 @@ const CHEER = /* glsl */ `
 uniform float uTime;
 uniform vec3 uCar;
 uniform float uCheer;
-float crowdCheer(vec2 p) { return clamp(smoothstep(65.0, 12.0, distance(p, uCar.xz)) + uCheer, 0.0, 1.0); }
+float crowdCheer(vec2 p) { return clamp((1.0 - smoothstep(12.0, 65.0, distance(p, uCar.xz))) + uCheer, 0.0, 1.0); }
 `
 
 /** Grandstand seats: each painted fan hops a few texels, more as the car goes by. */
@@ -88,6 +89,73 @@ function personGeometry() {
   return mergeGeometries([leg(-0.09), leg(0.09), part(torso, 0), part(neck, 1), part(head, 1), part(armL, 4), part(armR, 2)])!
 }
 
+// Blender groups carry joint IDs. Each map cell shares its matrices, colours and
+// seeds across both levels of detail. No per-person frame updates.
+function detailedFan() {
+  const pieces = spectator.map(([id, positions, indices]) => {
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions as number[], 3))
+    geo.setIndex(indices as number[])
+    geo.computeVertexNormals()
+    geo.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count).fill(id as number), 1))
+    return geo
+  })
+  const merged = mergeGeometries(pieces)
+  pieces.forEach(p => p.dispose())
+  return merged
+}
+
+function detailedMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ roughness: .82 })
+  mat.customProgramCacheKey = () => 'quay-fans-1'
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, uniforms)
+    sh.vertexShader = CHEER + `
+      attribute float aPart;
+      attribute float aSeed;
+      varying vec3 fanTint;
+      vec2 fanTurn(vec2 p,float a) {
+        return mat2(cos(a),sin(a),-sin(a),cos(a))*p;
+      }
+    ` + sh.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vec3 toCar=uCar-instanceMatrix[3].xyz;
+      float ph=43.0*aSeed;
+      float cheer=crowdCheer(instanceMatrix[3].xz);
+      float response=smoothstep(.05,.85,cheer)*step(.34,fract(aSeed*9.23));
+      float hair=pow(fract(aSeed*9.1),3.);
+      vec3 skin=mix(vec3(.82,.51,.35),vec3(.19,.085,.039),fract(aSeed*3.7));
+      vec3 shirt=instanceColor.rgb;
+      fanTint=skin;
+      if(aPart==0. || aPart==2. || aPart==4.) fanTint=shirt;
+      if(aPart==3.) fanTint=mix(vec3(.018,.029,.054),vec3(.34,.31,.25),pow(fract(aSeed*3.1),4.));
+      if(aPart==6.) fanTint=mix(vec3(.026),vec3(.82),step(.43,aSeed));
+      if(aPart==7.) fanTint=mix(vec3(.02,.012,.008),vec3(.4,.22,.1),hair);
+      if(aPart==8.) fanTint=mix(shirt,vec3(.88,.83,.71),step(.56,aSeed));
+      if(aPart==9.) fanTint=vec3(.012,.028,.04);
+      if(aPart==2. || aPart==4. || aPart>10.){
+        float side=mod(aPart,10.)==2.?1.:-1.;
+        float wave=response*(side>0.?1.:step(.78,aSeed));
+        float elbow=-.16-.43*fract(7.0*aSeed)-wave*.27;
+        if(aPart>20.) transformed.yz=vec2(1.14,0.)+fanTurn(transformed.yz-vec2(1.14,0.),elbow);
+        transformed.yz=vec2(1.41,0.)+fanTurn(transformed.yz-vec2(1.41,0.),-.08-wave*2.83);
+        vec2 shoulder=vec2(side*.205,1.41);
+        transformed.xy=shoulder+fanTurn(transformed.xy-shoulder,-side*wave*(.36+.24*sin(ph+uTime*5.1)));
+      }
+      if(aPart==5. || (aPart>=7. && aPart<=9.)){
+        float turn=dot(toCar,normalize(instanceMatrix[0].xyz));
+        float angle=.14*sin(.94*uTime+ph)+cheer*.88*clamp(turn*.115,-1.,1.);
+        transformed.xz=fanTurn(transformed.xz,-angle);
+        if((aPart==8. && fract(aSeed*4.3)<.55)||(aPart==9. && fract(aSeed*7.1)<.35)) transformed=vec3(0.,1.62,0.);
+      }
+      transformed.x+=smoothstep(.85,1.5,position.y)*.032*sin(uTime*1.32+ph);
+      transformed.y+=response*.075*pow(max(0.,sin(uTime*5.7+ph)),2.);
+    `)
+    sh.fragmentShader='varying vec3 fanTint;\n'+sh.fragmentShader.replace('#include <color_fragment>','diffuseColor.rgb=fanTint;')
+  }
+  return mat
+}
+
 function personMaterial() {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.85 })
   mat.onBeforeCompile = (sh) => {
@@ -144,6 +212,9 @@ export function Spectators({ people, level, max }: { people: Float32Array; level
     const at = (j: number) => Math.floor((j * total) / count) * 4
     const base = personGeometry()
     const mat = personMaterial()
+    const fine = detailedFan()
+    const nearMat = detailedMaterial()
+    const cells: { im: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }[] = []
     const group = new THREE.Group()
     const o = new THREE.Object3D()
     const col = new THREE.Color()
@@ -163,13 +234,18 @@ export function Spectators({ people, level, max }: { people: Float32Array; level
         seeds[n] = (j * 0.754877666) % 1
       })
       geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1))
+      const near = fine.clone()
+      near.setAttribute('aSeed', geo.getAttribute('aSeed') as THREE.InstancedBufferAttribute)
+      cells.push({ im, near, far: geo })
       im.computeBoundingSphere()
+      if (im.boundingSphere) im.boundingSphere.radius += 1
       im.receiveShadow = true
       im.userData.far = 350
       group.add(im)
     }
     base.dispose()
-    return group
+    fine.dispose()
+    return { group, cells, mat, nearMat }
   }, [people, max])
 
   useEffect(() => {
@@ -180,18 +256,26 @@ export function Spectators({ people, level, max }: { people: Float32Array; level
   }, [level])
   useEffect(
     () => () => {
-      mesh.children.forEach((c) => (c as THREE.InstancedMesh).geometry.dispose())
-      ;((mesh.children[0] as THREE.InstancedMesh | undefined)?.material as THREE.Material | undefined)?.dispose()
+      for(const {im,near,far} of mesh.cells){ im.dispose();near.dispose();far.dispose() }
+      mesh.mat.dispose()
+      mesh.nearMat.dispose()
     },
     [mesh],
   )
 
-  useFrame((_, dt) => {
+  useFrame(({camera}, dt) => {
+    for(const {im,near,far} of mesh.cells){
+      if(!im.visible || !im.boundingSphere) continue
+      const sphere=im.boundingSphere
+      const close=camera.position.distanceTo(sphere.center)-sphere.radius < (im.geometry===near?42:32)
+      im.geometry=close?near:far
+      im.material=close?mesh.nearMat:mesh.mat
+    }
     uniforms.uTime.value += Math.min(dt, 0.1)
     uniforms.uCar.value.set(tele.x, 0, tele.z)
     const target = useGame.getState().phase === 'finished' ? 1 : 0
     uniforms.uCheer.value += (target - uniforms.uCheer.value) * Math.min(1, dt * 1.5)
   })
 
-  return <primitive object={mesh} />
+  return <primitive object={mesh.group} />
 }

@@ -170,11 +170,18 @@ float waterFoam;`,
         `if ( uReflOn > 0.5 ) {
   // the quays, hulls and hills mirrored in the water, broken up by the ripples, strongest at a glancing angle
   vec4 rc = uReflMat * vec4( vWXZ.x, 0.0, vWXZ.y, 1.0 );
-  vec2 ruv = rc.xy / rc.w + normal.xy * 0.02;
+  // Use horizontal world-space ripples rather than the camera-space normal:
+  // looking down used to shift the whole reflected skyline up the screen.
+  vec2 flatUV = rc.xy / max(rc.w, 0.0001);
+  vec2 ripple = (vec4(normal, 0.0) * viewMatrix).xz;
+  vec2 ruv = flatUV + vec2(dot(ripple, vec2(viewMatrix[0].x,viewMatrix[2].x)),
+                          dot(ripple, vec2(viewMatrix[0].z,viewMatrix[2].z))) * vec2(.019,.033);
+  vec2 margin = min(ruv,vec2(1.)-ruv);
+  float validReflection = step(.0001,rc.w)*smoothstep(.0,.04,min(margin.x,margin.y));
   // scaled like the sky reflection it replaces (the environment light runs at about half strength)
   vec3 refl = texture2D( uReflect, clamp( ruv, 0.001, 0.999 ) ).rgb * 0.55;
-  float fres = 0.04 + 0.96 * pow( 1.0 - max( dot( normal, normalize( vViewPosition ) ), 0.0 ), 5.0 );
-  outgoingLight = mix( outgoingLight, refl, clamp( fres, 0.0, 1.0 ) * 0.7 * ( 1.0 - waterFoam ) );
+  float fres = 0.04 + 0.96 * pow( 1.0 - clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 ), 5.0 );
+  outgoingLight = mix( outgoingLight, refl, clamp( fres, 0.0, 1.0 ) * 0.7 * validReflection * ( 1.0 - waterFoam ) );
 }
 #ifdef USE_FOG
 {
@@ -182,12 +189,12 @@ float waterFoam;`,
   vec3 gR = reflect( - normalize( vViewPosition ), normal );
   float gD = max( dot( gR, gSun ), 0.0 );
   float gUp = smoothstep( -0.03, 0.05, hazeSun.y ) * hazeSun.w;
-  outgoingLight += hazeSunCol.rgb * ( pow( gD, 1400.0 ) * 10.0 + pow( gD, 80.0 ) * 0.3 ) * gUp * ( 1.0 - waterFoam );
+  outgoingLight += hazeSunCol.rgb * ( pow( gD, mix(1400.0, 320.0, smoothstep(50., 250., length(vViewPosition))) ) * mix(10., 2.4, smoothstep(50., 250., length(vViewPosition))) + pow( gD, 80.0 ) * 0.3 ) * gUp * ( 1.0 - waterFoam );
 }
 #endif
 #include <opaque_fragment>`,
       )
   }
-  mat.customProgramCacheKey = () => 'harbour-water'
+  mat.customProgramCacheKey = () => 'harbour-water-v2'
   mat.needsUpdate = true
 }
