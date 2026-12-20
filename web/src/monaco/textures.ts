@@ -903,13 +903,23 @@ vec3 windowGlow(vec2 uv, vec2 cells, float glass, float salt) {
   float h = winHash(cell + salt);
   float on = step(h, 0.5) * smoothstep(h * 0.9, h * 0.9 + 0.12, uNight);
   vec3 warm = mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.82, 0.55), winHash(cell + 7.3));
-  return warm * glass * on * (0.9 + 0.9 * winHash(cell + 3.1));
+  // Recessed lighting and irregular blind heights, softened at distance.
+  vec2 pane = fract(uv*cells);
+  float shade = winHash(cell+salt+12.3);
+  float blind = 1.0-.64*smoothstep(.91-shade*.53,.945-shade*.53,pane.y);
+  float drape = .42+.58*smoothstep(.025,.17,min(pane.x,1.-pane.x));
+  return warm * glass * on * blind * drape * (.65+1.25*winHash(cell+3.1));
 }`
 
 /** Lit windows for the tower facade (its glass is where the roughness map is low). */
 export function patchTowerWindows(mat: THREE.MeshStandardMaterial) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = night
+    sh.vertexShader='varying float vBlock;\n'+sh.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vBlock = dot(normal.xz, position.xz)*.18;
+    `)
+    sh.fragmentShader='varying float vBlock;\n'+sh.fragmentShader
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>' + WINDOW_GLSL)
       .replace(
@@ -924,7 +934,7 @@ float glassK = 1.0;
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 #ifdef USE_ROUGHNESSMAP
-  totalEmissiveRadiance += windowGlow(vRoughnessMapUv, vec2(16.0, 4.0), glassK, 0.0);
+  totalEmissiveRadiance += windowGlow(vRoughnessMapUv, vec2(16.0, 4.0), glassK, floor(vBlock+.5));
 #endif`,
       )
   }

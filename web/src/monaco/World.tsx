@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { BakedAo, Monaco } from './data'
+import { promenades } from './promenades'
+import palmAtlas from './palmAtlas'
 import HarbourLife from './HarbourLife'
 import { limestone, palmBreeze } from './coastalLight'
 import Marina, { marina } from './Marina'
@@ -72,7 +74,7 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
     const trees = treeMatrices(m, g.buildings, high ? 4200 : 1400)
     const s0 = { geo: treeGeometries(), trees, lamps: lampMatrices(m), lamp: lampGeometry(), lens: lampLens(), pool: lampPool(), roofs: rooftopGeometry(g.buildings), balconies: balconyGeometry(g.buildings) }
     // the rooftop kit and balconies are one mesh each across the whole city: cut them into culled tiles
-    return { ...s0, roofTiles: splitIntoTiles(s0.roofs, TILE), slabTiles: splitIntoTiles(s0.balconies.slabs, TILE), railTiles: splitIntoTiles(s0.balconies.rails, TILE) }
+    return { ...s0, streetTiles: splitIntoTiles(promenades(m,g.buildings),120), roofTiles: splitIntoTiles(s0.roofs, TILE), slabTiles: splitIntoTiles(s0.balconies.slabs, TILE), railTiles: splitIntoTiles(s0.balconies.rails, TILE) }
   }, [m, g, high])
   const mats = useMemo(
     () => ({
@@ -104,6 +106,7 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
       <Instances geometry={s.lamp} matrices={s.lamps.lamps} material={mats.lamp} cast={high} far={500} />
       <Instances geometry={s.lens} matrices={s.lamps.lamps} material={mats.lens} cast={false} far={500} />
       <Instances geometry={s.pool} matrices={s.lamps.pools} material={mats.pool} cast={false} far={400} />
+      <Tiled tiles={s.streetTiles} material={mats.slab} cast={high} far={145} />
       <Tiled tiles={s.roofTiles} material={mats.roof} far={900} />
       <Tiled tiles={s.slabTiles} material={mats.slab} cast={high} far={700} />
       {/* see-through glass is the costly part: weak GPUs keep the slabs and skip the rails */}
@@ -303,7 +306,7 @@ export default function World({ m }: { m: Monaco }) {
     const asphalt = asphaltTexture()
     const kerb = kerbTexture()
     const fence = fenceTexture()
-    const board = boardTexture('CHIRAG GP   ·   MONTE CARLO   ·')
+    const board = boardTexture('CHIRAG GP   Â·   MONTE CARLO   Â·')
     const out = {
       terrain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
       walls: new THREE.MeshStandardMaterial({ map: facade.map, roughnessMap: facade.gloss, roughness: 1, normalMap: facade.normal, normalScale: new THREE.Vector2(1, 1), vertexColors: true }),
@@ -344,8 +347,13 @@ export default function World({ m }: { m: Monaco }) {
       out.asphalt.color.set('#c9ccd2')
     }
     // real aggregate under the painted lines: the canvas map keeps the markings, the photo adds the stone
+    const leafMap=new THREE.TextureLoader().load(palmAtlas)
+    leafMap.anisotropy=4
+    out.palm.map=leafMap
+    out.palm.alphaTest=.29
+    out.palm.emissive.setHex(0x070c04)
     if(quality().tier==='high') limestone(out.mountains)
-    if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches) palmBreeze(out.palm,swell.uTime)
+    palmBreeze(out.palm,window.matchMedia('(prefers-reduced-motion: reduce)').matches ? { value: 0 } : swell.uTime)
     patchFacade(out.walls)
     patchTowerWindows(out.tower)
     addDetailMap(out.asphalt, photoTexture('asphalt_track_diff_512.jpg', ROAD_TILE), 8.4)
@@ -353,6 +361,7 @@ export default function World({ m }: { m: Monaco }) {
     return out
   }, [])
 
+  useEffect(()=>()=>mats.palm.map?.dispose(),[mats])
   const postGeo = useMemo(() => new THREE.CylinderGeometry(0.05, 0.05, 4.4, 5), [])
   useMemo(() => patchSwell(mats.yacht as THREE.MeshStandardMaterial), [mats])
   useFrame((st) => {

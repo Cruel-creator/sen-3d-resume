@@ -37,9 +37,16 @@ export function limestone(mat:T.MeshStandardMaterial){
 }
 
 export function palmBreeze(mat:T.MeshStandardMaterial,clock:{value:number}){
-  mat.customProgramCacheKey=()=> 'palm-breeze-1'
+  mat.customProgramCacheKey=()=> 'palm-breeze-2'
   mat.onBeforeCompile=sh=>{
     sh.uniforms.seaBreeze=clock
+    // Relax the cutout at distance to preserve coverage as small leaflets mip away.
+    sh.fragmentShader=sh.fragmentShader.replace('#include <alphatest_fragment>',`
+      #ifdef USE_ALPHATEST
+        float leafThreshold=mix(.39,.20,smoothstep(16.,95.,length(vViewPosition)));
+        if(diffuseColor.a<leafThreshold) discard;
+      #endif
+    `)
     sh.vertexShader='uniform float seaBreeze;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       #ifdef USE_INSTANCING

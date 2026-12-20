@@ -714,28 +714,31 @@ export function palmGeometry() {
     p.setX(i, p.getX(i) + (y * y) / 90)
     p.setY(i, y)
   }
-  paint(trunk, '#8a6e4e')
+  // Sample the opaque stem for bark so crown and trunk stay in one batch.
+  for(let i=0;i<p.count;i++)trunk.attributes.uv.setXY(i,.5,.022)
+  paint(trunk, '#a98a69')
   parts.push(trunk)
   // Uneven crown tiers, folded along each spine with a serrated silhouette.
   // Two strips per leaf keep the shared instanced mesh affordable.
   for(let k=0;k<13;k++){
     const a=k*2.39996, crown=k/12, reach=4.15-1.8*crown+.28*Math.sin(k*7)
-    const coords:number[]=[], idx:number[]=[]
+    const coords:number[]=[], idx:number[]=[], uv:number[]=[]
     for(let j=0;j<=8;j++){
-      const t=j/8, width=(.035+.49*Math.sin(Math.PI*t)**.65)*(j%2?.79:1)
+      const t=j/8, width=.69-.12*crown
       const y=9+(.84+crown*3.4)*Math.sin(t*1.67)-3.4*t*t*(1-crown*.57)
       for(const side of [-1,0,1]){
+        uv.push(.5+side*.5,t)
         coords.push(side*width+.19*Math.sin(t*3+k)*t,y-Math.abs(side)*width*.62,reach*t)
       }
       if(j) for(const n of [3*j-3,3*j-2])idx.push(n,n+3,n+1,n+1,n+3,n+4)
     }
     const leaf=new THREE.BufferGeometry()
     leaf.setAttribute('position',new THREE.Float32BufferAttribute(coords,3))
-    leaf.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(coords.length/3*2),2))
+    leaf.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
     leaf.setIndex(idx)
     leaf.computeVertexNormals()
     leaf.rotateY(a).translate(.9,0,0)
-    paint(leaf,['#295336','#426832','#57793c','#709341'][Math.floor(crown*3.99)])
+    paint(leaf,['#3b693f','#5c873e','#799845','#9caa54'][Math.floor(crown*3.99)])
     parts.push(leaf)
   }
   const g = mergeGeometries(
