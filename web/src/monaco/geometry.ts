@@ -360,6 +360,7 @@ export function trackGeometries(m: Monaco) {
   const road: number[] = []
   const roadUv: number[] = []
   const roadCol: number[] = []
+  const wear: number[] = []
   const idx: number[] = []
   // signed bend per sample (+ = turning toward +side), smoothed so the line flows into the apex
   const bend = new Float32Array(n)
@@ -404,7 +405,7 @@ export function trackGeometries(m: Monaco) {
     for (const [a, b] of m.track.tunnel) {
       if (i < a || i > b) continue
       const depth = THREE.MathUtils.smoothstep(Math.min(i - a, b - i), 0, 10)
-      const pool = 0.7 + 0.3 * Math.cos((((i % 3) + 0.5) / 3) * Math.PI * 2) ** 2
+      const pool = .81 + .19 * Math.cos(((i - .5) / 3) * Math.PI * 2)
       return 1 - depth * (1 - 0.34 * pool)
     }
     return 1
@@ -416,18 +417,27 @@ export function trackGeometries(m: Monaco) {
     sideOf(tans[ii], side)
     if (i > 0) along += p.distanceTo(pts[i - 1])
     const sh = drift(ii)
+    // Read the bend ahead, tapering the rubber build-up before and after braking.
+    let braking = 0
+    for (let j=2;j<=32;j++) {
+      const turn = Math.abs(bend[(ii+j)%n])
+      const envelope = 1-Math.abs(j-17)/16
+      braking = Math.max(braking, envelope*THREE.MathUtils.smoothstep(turn,.25,.96))
+    }
+    const shade = tunnelShade(ii)
     for (let c = 0; c <= COLS; c++) {
       const u = c / COLS
       const lat = W / 2 - u * W
       road.push(p.x + side.x * lat, p.y + 0.06, p.z + side.z * lat)
       roadUv.push(u, along / 20)
+      wear.push(.5-line[ii]/W, braking)
       const off = (lat - line[ii]) / 1.4
       const rubber = 1 - 0.3 * Math.exp(-off * off)
       const edge = W / 2 - Math.abs(lat)
       const dust = 1 + 0.12 * (1 - THREE.MathUtils.smoothstep(edge, 0, 1.6))
-      const k = sh * rubber * dust * patch(ii, u) * tunnelShade(ii)
+      const k = sh * rubber * dust * patch(ii, u) * shade
       // under the sodium strips the tarmac picks up a warm cast
-      const warm = tunnelShade(ii) < 0.99 ? 1 : 0
+      const warm = (1-shade)*1.22
       roadCol.push(k * (1 + 0.1 * warm), k, k * (1.01 - 0.16 * warm))
     }
     if (i > 0) {
@@ -440,6 +450,7 @@ export function trackGeometries(m: Monaco) {
   asphalt.setAttribute('position', new THREE.Float32BufferAttribute(road, 3))
   asphalt.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2))
   asphalt.setAttribute('color', new THREE.Float32BufferAttribute(roadCol, 3))
+  asphalt.setAttribute('aRoadWear', new THREE.Float32BufferAttribute(wear, 2))
   asphalt.setIndex(idx)
   asphalt.computeVertexNormals()
   fixUp(asphalt)
@@ -560,7 +571,7 @@ export function trackGeometries(m: Monaco) {
   const WALK = new THREE.Color('#2e2a26')
   const LIGHT_EVERY = 3
   // light pool: brightest right under a strip, falling off between strips
-  const lit = (i: number) => 0.62 + 0.38 * Math.cos((((i % LIGHT_EVERY) + 0.5) / LIGHT_EVERY) * Math.PI * 2) ** 2
+  const lit = (i: number) => .81 + .19 * Math.cos((i - .5) / LIGHT_EVERY * Math.PI * 2)
   for (const [a, b] of m.track.tunnel) {
     for (let i = Math.max(0, a - 2); i < Math.min(n - 1, b + 2); i++) {
       const p = pts[i], q = pts[i + 1]

@@ -22,7 +22,7 @@ export function marina(m:Monaco){
 type Boat=ReturnType<typeof marina>[number]
 const V=T.Vector3, up=new V(0,1,0)
 const pearl=0xf9f6eb, glass=0x183443, chrome=0xbac9c8, teak=0xc08753, ink=0x142737
-function model({length:L,color,id}:Boat){
+export function model({length:L,color,id}:Boat){
   const B=L*.105, H=L*.053, parts:T.BufferGeometry[]=[]
   let phase=0, motion=0, pivot=new V()
   function add(raw:T.BufferGeometry,c:number){
@@ -94,6 +94,14 @@ function model({length:L,color,id}:Boat){
       rail(new V(x,y+.58,z+1.1),new V(x,y+.8,z+1.1),.058,0xd7e5e8,.072)
     }
   }
+  // A swim ladder folded over the aft platform, with grab rails above water.
+  const ladderX=B*.36, ladderZ=-L*.54
+  for(const shift of [-.25,.25]){
+    const x=ladderX+shift
+    rail(new V(x,-.31,ladderZ-.08),new V(x,1.12,ladderZ-.08),.03,chrome)
+    rail(new V(x,1.12,ladderZ-.08),new V(x,.56,ladderZ+.33),.03,chrome)
+  }
+  for(let k=0;k<4;k++) box(ladderX,-.21+k*.246,ladderZ-.08,.5,.035,.1,teak)
   lounge(H+.14,-L*.436,B*1.1)
   if(floors===2)lounge(H+2.79,-L*.345,B*.88)
   // Teak caulking and aft safety rails on each exposed deck.
@@ -150,7 +158,12 @@ function model({length:L,color,id}:Boat){
     rail(new V(s*deck*.7,roof,-.045*L),new V(s*deck*.54,roof+2.27,-.011*L),.13,pearl)
     rail(new V(s*deck*.68,roof,.065*L),new V(s*deck*.54,roof+2.27,.048*L),.095,pearl)
     box(s*B*.34,H+.37,.278*L,B*.54,.34,2.55,pearl)
-    box(s*B*.34,H+.6,.241*L,B*.55,.25,.66,0x557f89)
+    box(s*B*.34,H+.6,.241*L,B*.55,.25,.66,fabric)
+    // Folded striped towels and a stitched seam on each foredeck sun pad.
+    const px=s*B*.34
+    box(px,H+.553,.278*L,B*.008,.014,2.39,0xc8bfb2)
+    box(px,H+.586,.278*L+.73,B*.38,.07,.58,fabric)
+    for(const off of [.55,.63,.86,.94]) box(px,H+.625,.278*L+off,B*.38,.012,.034,pearl)
     box(s*deck*.56,roof+.22,stern+1.15,deck*.52,.44,1.72,pearl)
     box(s*deck*.56,roof+.54,stern+.55,deck*.52,.29,.48,0x227685)
   }

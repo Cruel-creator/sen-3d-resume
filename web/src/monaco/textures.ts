@@ -552,6 +552,20 @@ export function asphaltTexture() {
     g.fillStyle = grd
     g.fillRect(x - rad, y - rad, rad * 2, rad * 2)
   }
+  // Fine rubber debris accumulates outside the swept lane. Bake it once so
+  // the tiny flecks are filtered by the same mipmaps as the stone aggregate.
+  const grit = rand(571)
+  for(let i=0;i<1550;i++){
+    const offset=26+grit()**2*64
+    const x=grit()<.5?offset:W-offset, y=grit()*H
+    const size=.5+grit()**3*1.9
+    g.fillStyle='rgba(20,19,22,.61)'
+    g.fillRect(x,y,size,size*1.4)
+    if(size>1.55){
+      g.fillStyle='rgba(184,180,172,.29)'
+      g.fillRect(x,y,size,.64)
+    }
+  }
   // painted edge lines, slightly worn
   for (const x0 of [10, W - 24]) {
     g.fillStyle = '#e9e8e2'
@@ -906,7 +920,7 @@ export function addDetailMap(mat: THREE.MeshStandardMaterial, detail: THREE.Text
 /**
  * Wear on the circuit asphalt (u across the road, v one per 20 m along it): a rubbered, slightly polished
  * band where the cars run, drifting from side to side as the line does through the bends, two darker tyre
- * tracks inside it, and rectangles of newer patched asphalt here and there. Chains onto the material's
+ * tracks and a longitudinal paving seam. Chains onto the material's
  * existing shader patch.
  */
 export function addRoadWear(mat: THREE.MeshStandardMaterial) {
@@ -914,28 +928,32 @@ export function addRoadWear(mat: THREE.MeshStandardMaterial) {
   const prevKey = mat.customProgramCacheKey()
   mat.onBeforeCompile = (s, r) => {
     prev.call(mat, s, r)
+    s.vertexShader='attribute vec2 aRoadWear; varying vec2 vRoadWear;\n'+s.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nvRoadWear=aRoadWear;')
+    s.fragmentShader='varying vec2 vRoadWear;\n'+s.fragmentShader
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
 float roadPolish = 0.0;
 {
-  float u = vMapUv.x, v = vMapUv.y;
-  float c = 0.5 + 0.2 * sin(v * 0.31 + 1.7) + 0.08 * sin(v * 0.83);
+  float u = vMapUv.x;
+  float c = vRoadWear.x, braking = vRoadWear.y;
   float d = abs(u - c);
-  float band = 1.0 - smoothstep(0.07, 0.3, d);
-  float tracks = 1.0 - smoothstep(0.0, 0.035, abs(d - 0.085));
-  vec2 pc = vec2(u * 2.0, v * 0.35);
-  vec2 cell = floor(pc), f = fract(pc);
-  float ph = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5453);
-  float patchK = step(0.84, ph) * step(0.12, f.x) * step(f.x, 0.88) * step(0.2, f.y) * step(f.y, 0.75);
-  diffuseColor.rgb *= (1.0 - band * 0.15 - tracks * 0.1) * (1.0 - 0.13 * patchK);
-  roadPolish = band * 0.12 + patchK * 0.06;
+  float band = 1.0 - smoothstep(.055,.245,d);
+  float widthAA = min(.018, fwidth(u));
+  float wheels = 1.0-smoothstep(.008,.023+widthAA,abs(d-.084));
+  float skid = 1.0-smoothstep(.003,.015+widthAA,abs(abs(u-c+.019)-.081));
+  float fade = 1.0-smoothstep(.008,.036,widthAA);
+  float rubber = fade*(wheels*(.055+.15*braking)+skid*.18*braking*braking);
+  float seam = (1.0-smoothstep(.0007,.003+widthAA,abs(u-.5)))*fade;
+  diffuseColor.rgb *= 1.0-.035*band-rubber-.087*seam;
+  roadPolish = .058*band+.31*rubber+.035*seam;
 }`,
       )
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = max(0.05, roughnessFactor - roadPolish);')
   }
-  mat.customProgramCacheKey = () => prevKey + '-wear'
+  mat.customProgramCacheKey = () => prevKey + '-apex-wear-2'
 }
 
 export const night = { value: 0 }

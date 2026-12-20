@@ -63,8 +63,25 @@ function signGeometry() {
 }
 
 /** Marshal post: a small white cabin with an orange roof, a flag pole and a yellow flag (faces local +z). */
-function marshalGeometry() {
+export function marshalGeometry() {
   return mergeGeometries([
+    // A helmeted marshal visible at the booth window.
+    part(new THREE.BoxGeometry(.46,.33,.12),'#f87822',-.18,1.43,.7),
+    part(new THREE.SphereGeometry(.139,10,6),'#f5efe4',-.18,1.688,.738),
+    part(new THREE.BoxGeometry(.217,.071,.06),'#182e38',-.18,1.688,.844),
+    part(new THREE.BoxGeometry(.45,.038,.025),'#f0e7c4',-.18,1.48,.77),
+    // Track photographer operating a long lens beside the booth.
+    ...[-1,1].flatMap(s=>[
+      part(new THREE.CylinderGeometry(.084,.068,.87,6),'#263441',-1.19+s*.115,.44,0),
+      part(new THREE.CylinderGeometry(.06,.063,.33,6),'#b17d5e',-1.19+s*.207,1.333,.164,0,-.69),
+      part(new THREE.CylinderGeometry(.048,.055,.38,6),'#bb8866',-1.19+s*.152,1.409,.34,0,.72,s*.31),
+    ]),
+    part(new THREE.BoxGeometry(.41,.625,.26),'#e1d2ac',-1.19,1.16,0),
+    part(new THREE.SphereGeometry(.141,9,6),'#b77b56',-1.19,1.578,.036),
+    part(new THREE.CylinderGeometry(.134,.155,.094,9),'#233445',-1.19,1.692,.036),
+    part(new THREE.BoxGeometry(.266,.173,.18),'#14191b',-1.19,1.59,.235),
+    part(new THREE.CylinderGeometry(.102,.077,.433,10),'#deded2',-1.19,1.59,.528,0,Math.PI/2),
+    part(new THREE.CylinderGeometry(.112,.11,.134,10),'#142330',-1.19,1.59,.77,0,Math.PI/2),
     part(new THREE.BoxGeometry(1.5, 2.2, 1.3), '#e9e7e1', 0, 1.1, 0),
     part(new THREE.BoxGeometry(1.25, 0.6, 0.02), '#2b3138', 0, 1.55, 0.66), // window towards the track
     part(new THREE.BoxGeometry(1.8, 0.12, 1.6), '#e2641c', 0, 2.26, 0),

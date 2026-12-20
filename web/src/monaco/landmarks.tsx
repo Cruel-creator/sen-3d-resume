@@ -842,6 +842,17 @@ function hotelDeParis(parts: Parts, m: Monaco, poly: V2[], base: number) {
   dome.scale(1, 1.25, 1)
   dome.translate(corner[0], top + 4, corner[1])
   parts.add('verdigris', dome)
+  // A raised cornice, a lighter string course and copper seams on the rotunda.
+  for(const [level,width] of [[top+4,.34],[top+3.23,.16],[top-4,.21],[top-14,.16]]){
+    const course=new THREE.TorusGeometry(r+.12,width,6,40)
+    course.rotateX(Math.PI/2).translate(corner[0],level,corner[1])
+    parts.add('stone',course)
+  }
+  for(let k=0;k<12;k++){
+    const rib=new THREE.TorusGeometry(r+.64,.083,5,12,Math.PI/2)
+    rib.scale(1,1.25,1).rotateY(k*Math.PI/6).translate(corner[0],top+4,corner[1])
+    parts.add('copper',rib)
+  }
   const domeTop = top + 4 + (r + 0.6) * 1.25
   const lantern = new THREE.CylinderGeometry(1.4, 1.6, 3.2, 12)
   lantern.translate(corner[0], domeTop + 1.4, corner[1])
@@ -902,6 +913,30 @@ function casino(parts: Parts, m: Monaco, poly: V2[], base: number) {
   const bezel = new THREE.RingGeometry(1.9, 2.4, 32)
   bezel.translate(0, top + 1.5, 2.57)
   parts.add('gold', placed(bezel, pc, along))
+  const clockY=top+1.5
+  for(let k=0;k<12;k++){
+    const mark=new THREE.BoxGeometry(.085,k%3===0?.36:.21,.06)
+    mark.translate(0,1.59,0).rotateZ(k*Math.PI/6).translate(0,clockY,2.63)
+    parts.add('blue',placed(mark,pc,along))
+  }
+  for(const [length,angle] of [[1.32,-Math.PI/3],[.89,.96]]){
+    const hand=new THREE.BoxGeometry(.113,length,.065)
+    hand.translate(0,length/2,0).rotateZ(angle).translate(0,clockY,2.72)
+    parts.add('blue',placed(hand,pc,along))
+  }
+  // The three entrance bays share the pavilion's local basis.
+  for(const x of [-7.5,-2.5,2.5,7.5]){
+    const shaft=new THREE.CylinderGeometry(.32,.46,10,10).translate(x,top-12,2.98)
+    parts.add('stone',placed(shaft,pc,along))
+    for(const y of [top-17,top-7]){
+      parts.add('white',placed(new THREE.BoxGeometry(1.17,.64,1.18).translate(x,y,2.98),pc,along))
+    }
+  }
+  for(const x of [-5,0,5]){
+    const arch=new THREE.TorusGeometry(2.5,.27,6,18,Math.PI).translate(x,top-7,2.99)
+    parts.add('stone',placed(arch,pc,along))
+    parts.add('gold',placed(new THREE.BoxGeometry(.55,.83,.59).translate(x,top-4.49,3.14),pc,along))
+  }
 }
 
 function fairmont(parts: Parts, poly: V2[], base: number) {
@@ -1463,7 +1498,7 @@ function portals(parts: Parts, m: Monaco) {
   }
 }
 
-function buildLandmarks(m: Monaco) {
+export function buildLandmarks(m: Monaco) {
   const parts = new Parts()
   const found: Partial<Record<LandmarkId, { poly: V2[]; base: number; top: number }>> = {}
   for (const b of m.buildings) {
