@@ -123,10 +123,19 @@ export default function Drive({
       accel: 0,
       latA: 0,
       prevSpeed: 0,
+      reverseHold: 0,
+      pedal: 0,
+      distance: 0,
+      compression: 0,
+      rebound: 0,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [m],
   );
+  const resetDynamics = () => {
+    s.steer = s.pedal = s.reverseHold = s.prevSpeed = s.accel = s.latA = 0;
+    s.rebound = s.compression = s.kerb = s.jolt = tele.contact = tele.scrape = 0;
+  };
   // grid slot: a few metres behind the line, so the first crossing arms the lap clock
   const toGrid = () => {
     const i = n - 12;
@@ -136,7 +145,7 @@ export default function Drive({
     s.z = pts[i].z + side.z * 2.2;
     s.heading = Math.atan2(t.x, t.z);
     s.speed = 0;
-    s.steer = 0;
+    resetDynamics();
     s.idx = i;
     s.started = false;
     s.armed = false;
@@ -212,6 +221,7 @@ export default function Drive({
     const frame = Math.min(rawDt, 0.25);
     const steps = Math.max(1, Math.ceil(frame * 60));
     let dt = frame / steps;
+    tele.hit = 0;
     for (let step = 0; step < steps; step++) {
       s.t += dt;
 
@@ -223,6 +233,7 @@ export default function Drive({
           s.z = pts[s.idx].z;
           s.heading = Math.atan2(t.x, t.z);
           s.speed = 0;
+          resetDynamics();
           input.reset = false;
         }
         const steerIn = driving ? (input.left ? 1 : 0) - (input.right ? 1 : 0) : 0;
@@ -256,7 +267,8 @@ export default function Drive({
         }
         const target = steerIn !== 0 ? THREE.MathUtils.clamp(steerIn + assist * 0.15, -1, 1) : auto;
         // keys ramp the wheel in quickly and let it centre a little faster
-        const rate = steerIn !== 0 ? 7 : 9;
+        // Limit keyboard steering authority progressively as speed rises.
+        const rate = steerIn !== 0 ? 9 - 4 * Math.min(1, Math.abs(v) / 32) : 9;
         s.steer += (target - s.steer) * Math.min(1, dt * rate);
 
         // corner speed assist: look ahead along the lap and lift (then brake gently) if the next bend
@@ -278,31 +290,40 @@ export default function Drive({
         // reads tight corners like Portier and the harbour hairpin as gentler than they are)
         if (driving && steerIn === 0 && autoKappa > 1e-3) cornerCap = Math.min(cornerCap, Math.max(9, Math.sqrt(LAT_AUTO / autoKappa)));
         const over = v - cornerCap;
-        const throttle = driving && input.up && over < 0 ? 1 : 0;
-        tele.throttle = throttle;
-        // after the flag the car coasts to a stop on its own
-        const brakeIn = driving ? (input.down ? 1 : 0) : s.speed > 0.5 ? 0.35 : 0;
-        // the corner plan assumes ASSIST_BRAKE (~0.55 of full brakes at speed); a weaker cap arrived too fast
-        // and slid through the harbour hairpin. 0.6 stays under the 0.9 that locks the wheels.
-        const brake = Math.max(brakeIn, over > 1 ? Math.min(0.6, over / 10) : 0);
-        // drag always opposes the direction of travel (a reversing car slows too, it doesn't creep backwards)
-        const drag = (0.00072 * v * v + 0.4) * Math.sign(v);
-        // |v|: a negative number to the power 2.2 is NaN, which used to break the car after reversing
-        let a = throttle * 7 * Math.max(0, 1 - (Math.abs(v) / VMAX) ** 2.2) - drag;
-        if (brake)
-          a = v > 0.5 ? -BRAKE * brake * (0.55 + 0.45 * Math.min(1, v / 25)) - drag : -6;
-        s.speed = Math.max(-8, Math.min(VMAX, v + a * dt));
-        if (!throttle && !brake && Math.abs(s.speed) < 0.3) s.speed = 0;
-        if (!Number.isFinite(s.speed)) s.speed = 0;
-        // full brakes at speed lock the fronts for a moment: rubber on the road and a puff of smoke
-        tele.lock = brake >= 0.9 && v > 14 ? Math.min(1, (v - 14) / 12) : 0;
-        // bicycle-model yaw, capped by tyre grip
-        const steerAngle = s.steer * STEER_MAX * (1 / (1 + Math.abs(v) / 38));
-        let yaw = (s.speed * Math.tan(steerAngle)) / WHEELBASE;
-        const cap = GRIP / Math.max(4, Math.abs(s.speed));
-        yaw = Math.max(-cap, Math.min(cap, yaw));
-        // lateral load against what the tyres can give: the squeal starts well before the grip runs out
-        tele.slip = Math.min(1, Math.abs(s.speed * yaw) / (GRIP * 0.75));
+        const braking = driving && input.down;
+        const demand = driving && input.up && !braking ? THREE.MathUtils.clamp(-over / 1.3, 0, 1) : 0;
+        s.pedal += (demand - s.pedal) * (1 - Math.exp(-dt * (demand > s.pedal ? 8 : 18)));
+        if (braking || !driving || (demand === 0 && s.pedal < .004)) s.pedal = 0;
+        tele.throttle = s.pedal;
+        const brake = braking ? 1 : !driving && v !== 0 ? .35 : Math.min(.64, Math.max(0, over / 7));
+        // Average the road grade over both axles. A car facing downhill gains speed.
+        const ahead = pts[(s.idx + 2) % n], behind = pts[(s.idx + n - 2) % n];
+        const grade = (ahead.y - behind.y) / Math.max(1, ahead.distanceTo(behind));
+        const direction = Math.cos(s.heading - Math.atan2(tans[s.idx].x, tans[s.idx].z));
+        const gravity = -9.81 * grade * direction;
+        const drag = (.00072 * v * v + .4 + .55 * s.kerb) * Math.sign(v);
+        const drive = s.pedal * 7 * Math.max(0, 1 - (Math.abs(v) / VMAX) ** 2.2);
+        const brakeForce = brake * BRAKE * (.55 + .45 * Math.min(1, Math.abs(v) / 25));
+        // Hold the car at rest for 450 ms before deliberately backing up.
+        s.reverseHold = braking && v <= 0 && !input.up ? s.reverseHold + dt : 0;
+        const reversing = s.reverseHold >= .45;
+        let force = drive;
+        if (brake > 0) force = reversing ? -5 : -Math.sign(v) * brakeForce;
+        let next = v + (force + gravity - drag) * dt;
+        if (brake && !reversing && next * v <= 0) next = 0;
+        if (!demand && !reversing && Math.abs(next) < .22) next = 0;
+        s.speed = Number.isFinite(next) ? THREE.MathUtils.clamp(next, -8, VMAX) : 0;
+
+        // Friction circle: under braking there is less lateral force available.
+        const grip = Math.min(GRIP, 23 + .016 * v * v) * (1 - .18 * s.kerb);
+        const usage = Math.min(.96, Math.abs(force) / grip);
+        const lateral = grip * Math.sqrt(1 - usage * usage);
+        const steerAngle = s.steer * STEER_MAX / (1 + Math.abs(v) / 38);
+        const requested = (s.speed * Math.tan(steerAngle)) / WHEELBASE;
+        const cap = lateral / Math.max(4, Math.abs(s.speed));
+        const yaw = THREE.MathUtils.clamp(requested, -cap, cap);
+        tele.lock = braking && v > 14 ? THREE.MathUtils.smoothstep(usage, .72, .94) : 0;
+        tele.slip = Math.min(1, Math.abs(requested) / Math.max(.01, cap));
         s.latA += (s.speed * yaw - s.latA) * Math.min(1, dt * 6);
         s.heading += yaw * dt;
         s.x += Math.sin(s.heading) * s.speed * dt;
@@ -334,12 +355,16 @@ export default function Drive({
       sideOf(t, side);
       const lat = (s.x - p.x) * side.x + (s.z - p.z) * side.z;
       tele.contact = Math.max(0, tele.contact - dt * 3);
-      tele.hit = 0;
+
       let scrape = 0;
       if (Math.abs(lat) > CLAMP) {
         // the first frame against the wall is the impact; staying on it is a scrape
-        if (tele.contact < 0.5 && Math.abs(s.speed) > 4) {
-          tele.hit = Math.min(1, Math.abs(s.speed) / 25);
+        // The normal component determines impact severity. Preserve tangential speed.
+        const normal = Math.sin(s.heading) * side.x + Math.cos(s.heading) * side.z;
+        const closing = Math.max(0, s.speed * normal * Math.sign(lat));
+        if (tele.contact < .5 && closing > 1) {
+          tele.hit = Math.min(1, closing / 13);
+          s.speed *= Math.max(.18, Math.sqrt(Math.max(0, 1 - normal * normal)));
           s.jolt = Math.max(s.jolt, tele.hit);
         }
         scrape = Math.min(1, Math.abs(s.speed) / 20);
@@ -366,7 +391,15 @@ export default function Drive({
       const segLen = Math.max(0.1, Math.hypot(seg.x - p.x, seg.z - p.z));
       const y = p.y + ((seg.y - p.y) * Math.abs(fwd)) / segLen;
       const slope = (q.y - o.y) / Math.max(0.1, Math.hypot(q.x - o.x, q.z - o.z));
-      g.position.set(s.x, y + 0.06 + Math.sin(s.t * 57) * 0.012 * s.kerb, s.z);
+      // Use wheel position, not car centre. A damped spring settles after each kerb.
+      const edge = Math.abs(lat) + .92;
+      const onKerb = THREE.MathUtils.smoothstep(edge, TRACK_W / 2 - .18, TRACK_W / 2 + .15);
+      s.distance += s.speed * dt;
+      s.kerb += (onKerb - s.kerb) * (1 - Math.exp(-dt * 14));
+      const roadLift = s.kerb * (.023 + .009 * Math.sin(s.distance * Math.PI));
+      s.rebound += (510 * (roadLift - s.compression) - 29 * s.rebound) * dt;
+      s.compression += s.rebound * dt;
+      g.position.set(s.x, y + .06 + (calm ? 0 : s.compression), s.z);
       const pitch =
         -Math.atan(slope) * Math.cos(s.heading - Math.atan2(t.x, t.z));
       // weight transfer: the nose dips under braking and lifts a touch on the throttle, and the body leans
@@ -496,12 +529,10 @@ export default function Drive({
         fov = THREE.MathUtils.clamp(2400 / Math.max(20, Math.sqrt(bd)), 12, 55);
       }
       // road feel: a fine buzz that grows with speed, and a hard chatter riding the kerbs
-      const onKerb = Math.abs(lat) > TRACK_W / 2 - 0.25 && Math.abs(s.speed) > 3 ? 1 : 0;
-      s.kerb += (onKerb - s.kerb) * Math.min(1, dt * 12);
-      tele.kerb = s.kerb;
+      tele.kerb = s.kerb * Math.min(1, Math.abs(s.speed) / 4);
       if (driving && !calm && (cam === "chase" || cam === "onboard")) {
         const sp = Math.min(1, Math.abs(s.speed) / VMAX);
-        const amp = (cam === "onboard" ? 0.018 : 0.01) * sp * sp + s.kerb * (cam === "onboard" ? 0.045 : 0.03);
+        const amp = (cam === "onboard" ? 0.018 : 0.01) * sp * sp + tele.kerb * (cam === "onboard" ? 0.045 : 0.03);
         const tt = s.t * 41;
         cam3.position.y += Math.sin(tt) * Math.sin(tt * 1.7 + 1.3) * amp;
         cam3.position.x += Math.sin(tt * 1.3 + 0.7) * amp * 0.5;

@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { BakedAo, Monaco } from './data'
+import HarbourLife from './HarbourLife'
+import { limestone, palmBreeze } from './coastalLight'
 import Marina, { marina } from './Marina'
 import { buildWorld } from './build'
 import { quality } from './quality'
@@ -342,6 +344,8 @@ export default function World({ m }: { m: Monaco }) {
       out.asphalt.color.set('#c9ccd2')
     }
     // real aggregate under the painted lines: the canvas map keeps the markings, the photo adds the stone
+    if(quality().tier==='high') limestone(out.mountains)
+    if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches) palmBreeze(out.palm,swell.uTime)
     patchFacade(out.walls)
     patchTowerWindows(out.tower)
     addDetailMap(out.asphalt, photoTexture('asphalt_track_diff_512.jpg', ROAD_TILE), 8.4)
@@ -405,6 +409,7 @@ export default function World({ m }: { m: Monaco }) {
     <group>
       <Sea fancy={q.fancySea} m={m} yachts={shadows} />
       <Marina boats={boats} />
+      <HarbourLife />
       <Tiled tiles={t.terrain} material={mats.terrain} />
       <mesh geometry={g.mountains} material={mats.mountains} />
       <Tiled tiles={t.green} material={mats.green} />
