@@ -92,13 +92,20 @@ function personGeometry() {
 
 // Blender groups carry joint IDs. Each map cell shares its matrices, colours and
 // seeds across both levels of detail. No per-person frame updates.
-function detailedFan() {
+function detailedFan(walking=false) {
   const pieces = spectator.map(([id, positions, indices]) => {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions as number[], 3))
     geo.setIndex(indices as number[])
     geo.computeVertexNormals()
-    geo.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count).fill(id as number), 1))
+    const count=geo.attributes.position.count
+    geo.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(count).fill(id as number), 1))
+    if(walking){
+      // Upper thighs cross the centre line. Bind each complete mesh to one hip.
+      let sum=0
+      for(let i=0;i<count;i++) sum+=geo.attributes.position.getX(i)
+      geo.setAttribute('aLeg',new THREE.Float32BufferAttribute(new Float32Array(count).fill(Math.sign(sum)),1))
+    }
     return geo
   })
   const merged = mergeGeometries(pieces)
@@ -114,6 +121,9 @@ function detailedMaterial(walking=false) {
     sh.vertexShader = (walking ? '#define PROMENADE_WALK 1\n' : '') + CHEER + `
       attribute float aPart;
       attribute float aSeed;
+      #ifdef PROMENADE_WALK
+        attribute float aLeg;
+      #endif
       varying vec3 fanTint;
       vec2 fanTurn(vec2 p,float a) {
         return mat2(cos(a),sin(a),-sin(a),cos(a))*p;
@@ -164,9 +174,9 @@ function detailedMaterial(walking=false) {
       transformed.x+=smoothstep(.85,1.5,position.y)*.032*sin(uTime*1.32+ph);
       #ifdef PROMENADE_WALK
         if(aPart==3. || aPart==6.) {
-          float stepAngle=sign(position.x)*.37*stride;
+          float stepAngle=aLeg*.37*stride;
           transformed.yz=vec2(.865,0.)+fanTurn(transformed.yz-vec2(.865,0.),-stepAngle);
-          transformed.y+=.05*max(0.,-sign(position.x)*cos(13.4*cos(route)))*(1.-smoothstep(.08,.48,position.y))*abs(speed);
+          transformed.y+=.05*max(0.,-aLeg*cos(13.4*cos(route)))*(1.-smoothstep(.08,.48,position.y))*abs(speed);
         }
         transformed.y-=.044*stride*stride;
         transformed.xz=fanTurn(transformed.xz,facing);
@@ -323,7 +333,7 @@ export function Walkers({sites}:{sites:Site[]}){
   const data=useMemo(()=>{
     const group=new THREE.Group()
     const mat=detailedMaterial(true)
-    const base=detailedFan()
+    const base=detailedFan(true)
     const meshes:THREE.InstancedMesh[]=[]
     const o=new THREE.Object3D()
     for(const list of bucket(sites,s=>[s.x,s.z],105)){
