@@ -13,13 +13,13 @@ import { tele } from './Drive'
 /** Per-track-sample crowd density (0..1), read by the sound. */
 export const crowdState: { level: Float32Array | null } = { level: null }
 
-const uniforms = {
+export const crowdUniforms = {
   uTime: { value: 0 },
   uCar: { value: new THREE.Vector3() },
   uCheer: { value: 0 },
 }
 
-const CHEER = /* glsl */ `
+export const CHEER = /* glsl */ `
 uniform float uTime;
 uniform vec3 uCar;
 uniform float uCheer;
@@ -27,16 +27,20 @@ float crowdCheer(vec2 p) { return clamp((1.0 - smoothstep(12.0, 65.0, distance(p
 `
 
 /** Grandstand seats: each painted fan hops a few texels, more as the car goes by. */
-export function patchCrowdSeats(mat: THREE.MeshStandardMaterial) {
+/** Within this many metres strong GPUs draw seated 3D fans (standFans.tsx) in place of the painted ones. */
+export const FAN_RANGE = 85
+
+export function patchCrowdSeats(mat: THREE.MeshStandardMaterial, hideWithin = 0) {
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniforms)
+    Object.assign(sh.uniforms, crowdUniforms)
     sh.vertexShader = 'varying vec3 vCrowdW;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
       '#include <begin_vertex>\nvCrowdW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
     )
     sh.fragmentShader = 'varying vec3 vCrowdW;\n' + CHEER + sh.fragmentShader.replace(
       '#include <map_fragment>',
-      /* glsl */ `#ifdef USE_MAP
+      /* glsl */ `${hideWithin ? `if (distance(vCrowdW, cameraPosition) < ${hideWithin.toFixed(1)}) discard;` : ''}
+      #ifdef USE_MAP
         vec2 cuv = vMapUv;
         vec2 cell = floor(vec2(cuv.x * 73.0, cuv.y * 16.0));
         float hs = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
@@ -47,14 +51,14 @@ export function patchCrowdSeats(mat: THREE.MeshStandardMaterial) {
       #endif`,
     )
   }
-  mat.customProgramCacheKey = () => 'crowd-seats'
+  mat.customProgramCacheKey = () => 'crowd-seats' + hideWithin
   mat.needsUpdate = true
 }
 
 // ---------------------------------------------------------------- fans on foot
 
 // muted, like a real crowd: whites, navy, black, greys, denim, with the odd bright top
-const SHIRTS = ['#eeece6', '#f6f5f1', '#1f2633', '#14161a', '#5c6169', '#8a8f96', '#3d5573', '#4a6a8f', '#b9b2a2', '#7c2b2b', '#c8342c', '#2f5a46', '#d9b54a', '#2fb38b', '#e4e2dc', '#252a33']
+export const SHIRTS = ['#eeece6', '#f6f5f1', '#1f2633', '#14161a', '#5c6169', '#8a8f96', '#3d5573', '#4a6a8f', '#b9b2a2', '#7c2b2b', '#c8342c', '#2f5a46', '#d9b54a', '#2fb38b', '#e4e2dc', '#252a33']
 
 /**
  * A person 1.75 m tall facing +z (~126 triangles): two legs, a torso that widens to the shoulders, neck,
@@ -117,7 +121,7 @@ function detailedMaterial(walking=false) {
   const mat = new THREE.MeshStandardMaterial({ roughness: .82 })
   mat.customProgramCacheKey = () => walking ? 'promenade-walk-1' : 'quay-fans-1'
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, uniforms)
+    Object.assign(sh.uniforms, crowdUniforms)
     sh.vertexShader = (walking ? '#define PROMENADE_WALK 1\n' : '') + CHEER + `
       attribute float aPart;
       attribute float aSeed;
@@ -197,7 +201,7 @@ function detailedMaterial(walking=false) {
 function personMaterial() {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.85 })
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniforms)
+    Object.assign(sh.uniforms, crowdUniforms)
     sh.vertexShader =
       'attribute float aPart;\nattribute float aSeed;\nvarying float vPart;\nvarying float vSeed;\nvarying vec2 vLocal;\n' +
       CHEER +
@@ -318,10 +322,10 @@ export function Spectators({ people, level, max }: { people: Float32Array; level
       im.geometry=close?near:far
       im.material=close?mesh.nearMat:mesh.mat
     }
-    uniforms.uTime.value += Math.min(dt, 0.1)
-    uniforms.uCar.value.set(tele.x, 0, tele.z)
+    crowdUniforms.uTime.value += Math.min(dt, 0.1)
+    crowdUniforms.uCar.value.set(tele.x, 0, tele.z)
     const target = useGame.getState().phase === 'finished' ? 1 : 0
-    uniforms.uCheer.value += (target - uniforms.uCheer.value) * Math.min(1, dt * 1.5)
+    crowdUniforms.uCheer.value += (target - crowdUniforms.uCheer.value) * Math.min(1, dt * 1.5)
   })
 
   return <primitive object={mesh.group} />

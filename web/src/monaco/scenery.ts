@@ -109,15 +109,25 @@ export function treeMatrices(m: Monaco, buildings: Building[], max: number) {
       if (rnd() > keep) continue
       cands.push([px, y, pz])
     }
+  const clear = (x: number, z: number, r: number) => {
+    for (let a = 0; a < 8; a++) if (built(x + Math.cos((a * Math.PI) / 4) * r, z + Math.sin((a * Math.PI) / 4) * r)) return false
+    return true
+  }
   // thin evenly if over budget
   const every = Math.max(1, cands.length / max)
   const tint = new THREE.Color()
   for (let k = 0; k < cands.length; k += every) {
     const [x, y, z] = cands[Math.floor(k)]
     const r = rnd()
-    const kind = r < 0.42 ? 'pine' : r < 0.62 ? 'cypress' : 'bush'
-    const s = kind === 'pine' ? 0.8 + rnd() * 0.6 : kind === 'cypress' ? 0.75 + rnd() * 0.5 : 0.7 + rnd() * 0.7
+    let kind: 'pine' | 'cypress' | 'bush' = r < 0.42 ? 'pine' : r < 0.62 ? 'cypress' : 'bush'
+    let s = kind === 'pine' ? 0.8 + rnd() * 0.6 : kind === 'cypress' ? 0.75 + rnd() * 0.5 : 0.7 + rnd() * 0.7
     q.setFromAxisAngle(up, rnd() * Math.PI * 2)
+    // a crown that would reach into a wall becomes a slim cypress, or goes if even that does not fit
+    if (kind !== 'cypress' && !clear(x, z, (kind === 'pine' ? 3.9 : 2.5) * s)) {
+      kind = 'cypress'
+      s = 0.8
+    }
+    if (kind === 'cypress' && !clear(x, z, 1.1 * s)) continue
     out[kind].push(new THREE.Matrix4().compose(new THREE.Vector3(x, y - 0.3, z), q, new THREE.Vector3(s, s * (0.9 + rnd() * 0.25), s)))
     // a little colour drift so a hillside is not one flat green
     tint.setHSL(0.22 + (rnd() - 0.5) * 0.06, 0.25 + rnd() * 0.2, 0.42 + rnd() * 0.18)

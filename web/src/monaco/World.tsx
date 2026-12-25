@@ -4,6 +4,8 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { BakedAo, Monaco } from './data'
 import { groves } from './groves'
+import { leafMaterial, treeModels } from './treeModels'
+import { GrandstandFans } from './standFans'
 import { promenades } from './promenades'
 import palmAtlas from './palmAtlas'
 import HarbourLife from './HarbourLife'
@@ -11,7 +13,7 @@ import { limestone, palmBreeze } from './coastalLight'
 import Marina, { marina } from './Marina'
 import { buildWorld } from './build'
 import { quality } from './quality'
-import { patchCrowdSeats, Spectators } from './crowd'
+import { FAN_RANGE, patchCrowdSeats, Spectators } from './crowd'
 import { applyAo, splitIntoTiles } from './tiles'
 import StreetProps from './props'
 import { addDetailMap, addRoadWear, asphaltTexture, boardTexture, crowdTexture, facadeAtlas, fenceTexture, kerbTexture, night, patchFacade, patchTowerWindows, photoTexture, towerTexture, waterNormalTexture } from './textures'
@@ -41,18 +43,22 @@ function patchSwell(mat: THREE.MeshStandardMaterial) {
 }
 
 /** Trees with a per-instance tint, so a hillside of the same three models never reads as one green. */
-function Trees({ geometry, matrices, colours, material, far }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; colours: THREE.Color[]; material: THREE.Material; far: number }) {
-  const chunks = useMemo(() => bucket(matrices.map((_, i) => i), (i) => matrixXZ(matrices[i]), CELL), [matrices])
+type Fine = { geometry: THREE.BufferGeometry; material: THREE.Material } | null
+function Trees({ geometry, matrices, colours, material, far, fine }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; colours: THREE.Color[]; material: THREE.Material; far: number; fine: Fine }) {
+  const chunks = useMemo(() => bucket(matrices.map((_, i) => i), (i) => matrixXZ(matrices[i]), fine ? CELL / 2 : CELL), [matrices, fine])
   return (
     <>
       {chunks.map((ids, k) => (
-        <TreeChunk key={k} geometry={geometry} matrices={ids.map((i) => matrices[i])} colours={ids.map((i) => colours[i])} material={material} far={far} />
+        <TreeChunk key={k} geometry={geometry} matrices={ids.map((i) => matrices[i])} colours={ids.map((i) => colours[i])} material={material} far={far} fine={fine} />
       ))}
     </>
   )
 }
 
-function TreeChunk({ geometry, matrices, colours, material, far }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; colours: THREE.Color[]; material: THREE.Material; far: number }) {
+/** Beyond this many metres a square of trees falls back to the light faceted models. */
+const FINE_TREES = 75
+
+function TreeChunk({ geometry, matrices, colours, material, far, fine }: { geometry: THREE.BufferGeometry; matrices: THREE.Matrix4[]; colours: THREE.Color[]; material: THREE.Material; far: number; fine: Fine }) {
   const ref = useRef<THREE.InstancedMesh>(null)
   useEffect(() => {
     const m = ref.current
@@ -65,6 +71,13 @@ function TreeChunk({ geometry, matrices, colours, material, far }: { geometry: T
     if (m.instanceColor) m.instanceColor.needsUpdate = true
     m.computeBoundingSphere()
   }, [matrices, colours])
+  useFrame(({ camera }) => {
+    const m = ref.current
+    if (!fine || !m?.boundingSphere) return
+    const near = camera.position.distanceTo(m.boundingSphere.center) - m.boundingSphere.radius < FINE_TREES + (m.material === fine.material ? 8 : 0)
+    m.geometry = near ? fine.geometry : geometry
+    m.material = near ? fine.material : material
+  })
   if (!matrices.length) return null
   return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} receiveShadow userData={{ far }} />
 }
@@ -73,7 +86,7 @@ function TreeChunk({ geometry, matrices, colours, material, far }: { geometry: T
 function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; high: boolean }) {
   const s = useMemo(() => {
     const trees = treeMatrices(m, g.buildings, high ? 4200 : 1400)
-    const s0 = { geo: treeGeometries(), trees, lamps: lampMatrices(m), lamp: lampGeometry(), lens: lampLens(), pool: lampPool(), roofs: rooftopGeometry(g.buildings), balconies: balconyGeometry(g.buildings) }
+    const s0 = { geo: treeGeometries(), fine: high ? treeModels() : null, trees, lamps: lampMatrices(m), lamp: lampGeometry(), lens: lampLens(), pool: lampPool(), roofs: rooftopGeometry(g.buildings), balconies: balconyGeometry(g.buildings) }
     // the rooftop kit and balconies are one mesh each across the whole city: cut them into culled tiles
     return { ...s0, groves: high ? groves(g.mountains,m.bounds.minZ) : null, streetTiles: splitIntoTiles(promenades(m,g.buildings),120), roofTiles: splitIntoTiles(s0.roofs, TILE), slabTiles: splitIntoTiles(s0.balconies.slabs, TILE), railTiles: splitIntoTiles(s0.balconies.rails, TILE) }
   }, [m, g, high])
@@ -81,6 +94,7 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
     () => ({
       // a touch of self-light: leaves let light through, so backlit trees never go pure black
       tree: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#1b2410' }),
+      leaves: high ? leafMaterial(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? { value: 0 } : swell.uTime) : null,
       lamp: new THREE.MeshLambertMaterial({ vertexColors: true }),
       lens: new THREE.MeshBasicMaterial({ color: '#3a3329', toneMapped: false }),
       pool: new THREE.MeshBasicMaterial({ map: poolTexture(), color: '#ffb469', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10 }),
@@ -89,8 +103,12 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
       // tinted glass balustrades: see-through, glossy, catching the sunset
       rail: new THREE.MeshStandardMaterial({ color: '#9fbcc6', roughness: 0.12, transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide }),
     }),
-    [],
+    [high],
   )
+  const fine = useMemo(() => {
+    const of = (geometry: THREE.BufferGeometry | undefined): Fine => (geometry && mats.leaves ? { geometry, material: mats.leaves } : null)
+    return { pine: of(s.fine?.pine), cypress: of(s.fine?.cypress), bush: of(s.fine?.bush) }
+  }, [s, mats])
   const off = useMemo(() => new THREE.Color('#3a3329'), [])
   const on = useMemo(() => new THREE.Color('#ffc27a').multiplyScalar(2.2), [])
   useFrame(() => {
@@ -103,9 +121,9 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
     <>
       {s.groves && <mesh geometry={s.groves} material={mats.tree} />}
       <StreetProps m={m} buildings={g.buildings} cast={high} stands={g.stands} trees={s.trees.matrices} />
-      <Trees geometry={s.geo.pine} matrices={s.trees.matrices.pine} colours={s.trees.colours.pine} material={mats.tree} far={1100} />
-      <Trees geometry={s.geo.cypress} matrices={s.trees.matrices.cypress} colours={s.trees.colours.cypress} material={mats.tree} far={900} />
-      <Trees geometry={s.geo.bush} matrices={s.trees.matrices.bush} colours={s.trees.colours.bush} material={mats.tree} far={450} />
+      <Trees geometry={s.geo.pine} matrices={s.trees.matrices.pine} colours={s.trees.colours.pine} material={mats.tree} far={1100} fine={fine.pine} />
+      <Trees geometry={s.geo.cypress} matrices={s.trees.matrices.cypress} colours={s.trees.colours.cypress} material={mats.tree} far={900} fine={fine.cypress} />
+      <Trees geometry={s.geo.bush} matrices={s.trees.matrices.bush} colours={s.trees.colours.bush} material={mats.tree} far={450} fine={fine.bush} />
       <Instances geometry={s.lamp} matrices={s.lamps.lamps} material={mats.lamp} cast={high} far={500} />
       <Instances geometry={s.lens} matrices={s.lamps.lamps} material={mats.lens} cast={false} far={500} />
       <Instances geometry={s.pool} matrices={s.lamps.pools} material={mats.pool} cast={false} far={400} />
@@ -395,7 +413,7 @@ export default function World({ m }: { m: Monaco }) {
 
   const q = quality()
   const city = q.cityShadows
-  useMemo(() => patchCrowdSeats(mats.crowd as THREE.MeshStandardMaterial), [mats])
+  useMemo(() => patchCrowdSeats(mats.crowd as THREE.MeshStandardMaterial, q.tier === 'high' ? FAN_RANGE : 0), [mats, q])
 
   // bake AO into vertex colours, then cut the big static meshes into culled tiles
   const t = useMemo(() => {
@@ -454,6 +472,7 @@ export default function World({ m }: { m: Monaco }) {
       <Tiled tiles={t.modernWalls} material={mats.tower} cast={city} />
       <Tiled tiles={t.roofs} material={mats.roofs} />
       <mesh geometry={g.stands.seats} material={mats.crowd} castShadow={city} receiveShadow />
+      {q.tier === 'high' && <GrandstandFans seats={g.stands.fans} steps={g.stands.steps} />}
       <Spectators people={g.stands.people} level={g.stands.level} max={q.tier === 'high' ? 2400 : 800} />
       <mesh geometry={g.stands.shell} material={mats.standShell} castShadow={city} receiveShadow />
       <mesh geometry={g.stands.roof} material={mats.canopy} castShadow={city} receiveShadow />

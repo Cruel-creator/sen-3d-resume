@@ -107,7 +107,55 @@ export function grandstandGeometries(m: Monaco, buildings: Building[]) {
     return g
   }
   const { people, level } = spectators(m, blocked, chosen)
-  return { chosen, seats: mk(seat, seatUv), shell: mk(shell), roof: mk(roof), count: chosen.length, people, level }
+  const { fans, steps } = terraces(m, chosen)
+  return { chosen, seats: mk(seat, seatUv), shell: mk(shell), roof: mk(roof), count: chosen.length, people, level, fans, steps }
+}
+
+/** Stepped rows under the painted seating, and a place [x, y, z, yaw] for every seated fan (standFans.tsx). */
+const ROWS = 14
+function terraces(m: Monaco, runs: { sgn: number; a: number; b: number }[]) {
+  const { pts, tans } = m.track
+  const pitch = DEPTH / ROWS, rise = (RAKE - 1.4) / ROWS
+  const fans: number[] = [], pos: number[] = [], col: number[] = []
+  let seed = 907
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+  const tread = new THREE.Color('#8f8d88'), riser = new THREE.Color('#6f6e6b'), bench = new THREE.Color('#22705a')
+  const s0 = new THREE.Vector3(), s1 = new THREE.Vector3()
+  for (const r of runs) {
+    let next = 0.3
+    for (let i = r.a; i < r.b; i++) {
+      const p = pts[i], q = pts[i + 1]
+      sideOf(tans[i], s0).multiplyScalar(r.sgn)
+      sideOf(tans[i + 1], s1).multiplyScalar(r.sgn)
+      // f runs along the segment, d away from the track, y up from the road
+      const at = (f: number, d: number, y: number) => [p.x + s0.x * d + (q.x + s1.x * d - p.x - s0.x * d) * f, p.y + (q.y - p.y) * f + y, p.z + s0.z * d + (q.z + s1.z * d - p.z - s0.z * d) * f]
+      const quad = (d0: number, y0: number, d1: number, y1: number, c: THREE.Color) => {
+        const A = at(0, d0, y0), B = at(1, d0, y0), C = at(1, d1, y1), D = at(0, d1, y1)
+        pos.push(...A, ...B, ...C, ...A, ...C, ...D)
+        for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b)
+      }
+      const L = p.distanceTo(q)
+      for (let k = 0; k < ROWS; k++) {
+        const d = FRONT + k * pitch, y = 1.36 + k * rise
+        quad(d, y, d + pitch, y, tread)
+        quad(d + pitch, y, d + pitch, y + rise, riser)
+        quad(d + 0.42, y + 0.3, d + 0.42, y + 0.42, bench)
+        quad(d + 0.42, y + 0.42, d + 0.8, y + 0.42, bench)
+        for (let x = next; x < L; x += 0.56) {
+          if (rnd() > 0.88) continue
+          const f = Math.min(1, x / L)
+          const [fx, fy, fz] = at(f, d + 0.6 + (rnd() - 0.5) * 0.06, y)
+          fans.push(fx, fy, fz, Math.atan2(-s0.x, -s0.z) + (rnd() - 0.5) * 0.35)
+        }
+      }
+      next = (((next - L) % 0.56) + 0.56) % 0.56
+    }
+  }
+  const steps = new THREE.BufferGeometry()
+  steps.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  steps.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  steps.computeVertexNormals()
+  return { fans: new Float32Array(fans), steps }
 }
 
 /**
