@@ -931,9 +931,15 @@ float glassK = 1.0;
   mat.customProgramCacheKey = () => 'tower-windows'
 }
 
-export function patchFacade(mat: THREE.MeshStandardMaterial) {
+/**
+ * `plaster` (strong GPUs only) is a scanned plaster normal map: it gives walls near the camera real grain and
+ * trowel marks that the atlas is too coarse to hold. It fades out by 90 m, skips the glass, and beyond that
+ * distance isn't sampled at all.
+ */
+export function patchFacade(mat: THREE.MeshStandardMaterial, plaster?: THREE.Texture) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = night
+    if (plaster) sh.uniforms.plasterMap = { value: plaster }
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aVar;\nvarying float vVar;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvVar = aVar;')
@@ -942,6 +948,7 @@ export function patchFacade(mat: THREE.MeshStandardMaterial) {
         '#include <common>',
         `#include <common>${WINDOW_GLSL}
 varying float vVar;
+${plaster ? 'uniform sampler2D plasterMap;' : ''}
 vec2 facadeUv(vec2 uv) {
   float ty = uv.y < 0.25 ? uv.y : 0.25 + mod(uv.y - 0.25, 0.75);
   vec2 l = clamp(vec2(fract(uv.x), ty), vec2(0.003), vec2(0.997));
@@ -988,9 +995,23 @@ float glassK = 0.0;
         `#ifdef USE_NORMALMAP_TANGENTSPACE
   vec3 mapN = textureGrad(normalMap, facadeUv(vNormalMapUv), dFdx(vNormalMapUv) * 0.5, dFdy(vNormalMapUv) * 0.5).xyz * 2.0 - 1.0;
   mapN.xy *= normalScale;
+  ${
+    plaster
+      ? `// one tile per 3 m; gradients are taken outside the branch, where they are well defined
+  vec2 pUv = vNormalMapUv * vec2(4.8, 4.4);
+  vec2 pDx = dFdx(pUv), pDy = dFdy(pUv);
+  float pK = (1.0 - smoothstep(30.0, 90.0, length(vViewPosition))) * (1.0 - glassK);
+  if (pK > 0.01) {
+    vec2 grain = textureGrad(plasterMap, pUv, pDx, pDy).xy * 2.0 - 1.0;
+    mapN.xy += grain * pK * 1.2;
+    // hollows hold a little dirt, so the grain still reads on walls in the shade
+    diffuseColor.rgb *= 1.0 - pK * clamp(length(grain) * 0.7, 0.0, 0.18);
+  }`
+      : ''
+  }
   normal = normalize(tbn * mapN);
 #endif`,
       )
   }
-  mat.customProgramCacheKey = () => 'facade-atlas'
+  mat.customProgramCacheKey = () => (plaster ? 'facade-atlas-plaster' : 'facade-atlas')
 }

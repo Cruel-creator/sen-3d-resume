@@ -292,7 +292,8 @@ export default function World({ m }: { m: Monaco }) {
 
   const mats = useMemo(() => {
     // strong GPUs get the 1024-per-tile atlas; phones and integrated GPUs keep 512 (a quarter of the memory)
-    const facade = facadeAtlas(quality().tier === 'high' ? 2 : 1)
+    const fine = quality().tier === 'high'
+    const facade = facadeAtlas(fine ? 2 : 1)
     const tower = towerTexture()
     const crowd = crowdTexture()
     const asphalt = asphaltTexture()
@@ -316,7 +317,7 @@ export default function World({ m }: { m: Monaco }) {
       // with the polished racing line coming from addRoadWear
       asphalt: new THREE.MeshStandardMaterial({ map: asphalt.map, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.2, 0.2), vertexColors: true, color: '#dedcd8', roughness: 0.72, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
       kerb: new THREE.MeshStandardMaterial({ map: kerb, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }),
-      rail: new THREE.MeshStandardMaterial({ color: '#c3c6cb', metalness: 0.85, roughness: 0.42, normalMap: photoTexture('painted_metal_shutter_nor_gl_512.jpg', [6, 1]), normalScale: new THREE.Vector2(0.35, 0.35), side: THREE.DoubleSide }),
+      rail: new THREE.MeshStandardMaterial({ color: '#c3c6cb', metalness: 0.85, roughness: 0.42, normalMap: photoTexture(fine ? 'painted_metal_shutter_nor_gl_1k.webp' : 'painted_metal_shutter_nor_gl_512.jpg', [6, 1]), normalScale: new THREE.Vector2(0.35, 0.35), side: THREE.DoubleSide }),
       board: new THREE.MeshStandardMaterial({ map: board, roughness: 0.6, side: THREE.DoubleSide }),
       fence: new THREE.MeshStandardMaterial({ map: fence, alphaTest: 0.4, transparent: false, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 }),
       post: new THREE.MeshStandardMaterial({ color: '#8d9198', metalness: 0.6, roughness: 0.4 }),
@@ -339,9 +340,18 @@ export default function World({ m }: { m: Monaco }) {
       out.asphalt.color.set('#c9ccd2')
     }
     // real aggregate under the painted lines: the canvas map keeps the markings, the photo adds the stone
-    patchFacade(out.walls)
+    patchFacade(out.walls, fine ? photoTexture('plastered_wall_02_nor_gl_1k.webp', [1, 1]) : undefined)
     patchTowerWindows(out.tower)
-    addDetailMap(out.asphalt, photoTexture('asphalt_track_diff_512.jpg', ROAD_TILE), 8.4)
+    if (fine) {
+      // strong GPUs: a 2k scan (2 mm per pixel on the road) with the relief scanned from the same asphalt,
+      // in place of the drawn relief, which was coarse enough to look like lumps under a low sun
+      const stone = photoTexture('asphalt_track_lum_2k.webp', ROAD_TILE)
+      const relief = photoTexture('asphalt_track_nor_gl_1k.webp', ROAD_TILE)
+      stone.anisotropy = relief.anisotropy = 16 // the road is seen at a grazing angle, where 8 blurs it
+      out.asphalt.normalMap = relief
+      out.asphalt.normalScale.set(1, 1)
+      addDetailMap(out.asphalt, stone, 8.506)
+    } else addDetailMap(out.asphalt, photoTexture('asphalt_track_diff_512.jpg', ROAD_TILE), 8.4)
     addRoadWear(out.asphalt)
     return out
   }, [])
