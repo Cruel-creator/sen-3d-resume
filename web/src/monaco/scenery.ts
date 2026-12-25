@@ -35,7 +35,10 @@ export function treeGeometries() {
   const pineTrunk = new THREE.CylinderGeometry(0.16, 0.3, 6, 5).translate(0, 3, 0)
   const pineTop = new THREE.IcosahedronGeometry(3.4, 0).scale(1, 0.38, 1).translate(0, 6.6, 0)
   const pineTop2 = new THREE.IcosahedronGeometry(2.2, 0).scale(1, 0.42, 1).translate(1.2, 6.1, 0.6)
-  const pine = merged([paint(pineTrunk, '#6e5640'), paint(pineTop, '#6a8c45'), paint(pineTop2, '#7a9c4e')])
+  // Broad lateral branches carry the umbrella crown at its outer edges.
+  const limbs=[-1,1].map(s=>paint(new THREE.CylinderGeometry(.068,.127,2.53,4)
+    .rotateZ(-s*.81).translate(.91*s,5.22,0),'#68523f'))
+  const pine = merged([...limbs,paint(pineTrunk, '#6e5640'), paint(pineTop, '#6a8c45'), paint(pineTop2, '#7a9c4e')])
 
   const cypTrunk = new THREE.CylinderGeometry(0.12, 0.18, 1.4, 5).translate(0, 0.7, 0)
   const cypTop = new THREE.IcosahedronGeometry(1, 0).scale(1.05, 4.2, 1.05).translate(0, 5, 0)
@@ -44,6 +47,16 @@ export function treeGeometries() {
   const bushTop = new THREE.IcosahedronGeometry(2.1, 0).scale(1, 0.8, 1).translate(0, 1.9, 0)
   const bushTop2 = new THREE.IcosahedronGeometry(1.4, 0).translate(1.3, 1.5, -0.4)
   const bush = merged([paint(bushTop, '#7d9849'), paint(bushTop2, '#8aa556')])
+  // Preserve sunlit tips and the cooler undersides even when shadows are off.
+  for(const tree of [pine,cypress,bush]){
+    const {position,normal,color}=tree.attributes
+    for(let i=0;i<position.count;i++){
+      const y=position.getY(i), x=position.getX(i), z=position.getZ(i)
+      const ripple=Math.sin(x*2.5+z*1.7+y)*.045
+      const light=.85+.18*normal.getY(i)+ripple
+      color.setXYZ(i,color.getX(i)*light,color.getY(i)*light,color.getZ(i)*(light+.085))
+    }
+  }
   return { pine, cypress, bush }
 }
 

@@ -483,7 +483,7 @@ export default function Monaco() {
           <Haze />
           <Clouds tier={q.tier} />
           <Sky ref={skyRef} sunPosition={[sun.x, sun.y, sun.z]} {...sky} distance={20000} />
-          {m && <DuskDriver n={m.track.pts.length} sky={skyRef} />}
+          {m && <DuskDriver track={m.track} sky={skyRef} />}
           <Suspense fallback={null}>
             {/* reflections come from the same sky, so the sea mirrors what you see (no HDR download) */}
             {/* keyed by mood: the reflection cube is drawn once, so a new mood redraws it (the evening's
@@ -574,9 +574,21 @@ function tintSky(mat: any, k: number) {
 
 /** Moves the evening's sunset with the race (start of the lap to the flag) and pushes the blended mood into
  *  the sky dome, haze and sun every frame. Other moods have no `end`, so for them this only holds still. */
-function DuskDriver({ n, sky }: { n: number; sky: { current: any } }) {
+function DuskDriver({ track, sky }: { track: MonacoData['track']; sky: { current: any } }) {
   const phase = useGame((g) => g.phase)
   useFrame((st, dt) => {
+    const n=track.pts.length
+    // Adapt slowly in darkness, recover faster in daylight. Avoid a flash
+    // when the car is reset, or when switching from the grid to the intro.
+    let shade=0
+    if(phase!=='intro' && phase!=='finished'){
+      for(const [start,end] of track.tunnel){
+        shade=Math.max(shade,THREE.MathUtils.smoothstep(Math.min(tele.idx-start,end-tele.idx),0,12))
+      }
+    }
+    const exposure=.95+.23*shade
+    const rate=exposure>st.gl.toneMappingExposure?1.8:4.5
+    st.gl.toneMappingExposure+=(exposure-st.gl.toneMappingExposure)*(1-Math.exp(-rate*dt))
     // the grid sits just behind the line (high idx): count it as the start until the lap clock runs
     const onGrid = !tele.timing && tele.idx > n * 0.97
     const target = phase === 'intro' ? 0 : phase === 'finished' ? 1 : onGrid ? 0 : tele.idx / n

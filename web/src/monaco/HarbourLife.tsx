@@ -70,7 +70,42 @@ function wakeRibbon(){
   return g
 }
 
+// Broadcast helicopter, local nose along +Z. Bank into the harbour orbit.
+export function airframe(){
+  const parts:T.BufferGeometry[]=[]
+  function add(raw:T.BufferGeometry,paint:number){
+    const g=raw.index?raw.toNonIndexed():raw
+    g.deleteAttribute('uv')
+    const colour=new T.Color(paint),count=g.attributes.position.count
+    const rgb=new Float32Array(count*3)
+    for(let i=0;i<count;i++) colour.toArray(rgb,i*3)
+    g.setAttribute('color',new T.BufferAttribute(rgb,3))
+    parts.push(g)
+  }
+  const white=0xf1efdd, red=0xc63426, dark=0x192d3a
+  add(new T.SphereGeometry(1,14,9).scale(1.12,1.17,2.33),white)
+  add(new T.SphereGeometry(1,14,9).scale(1.11,.91,1.53).translate(0,.19,.95),dark)
+  add(new T.SphereGeometry(1,10,6).scale(.72,.55,1.55).translate(0,.89,-.59),red)
+  add(new T.CylinderGeometry(.14,.55,5.6,9).rotateX(-Math.PI/2).translate(0,.32,-4.11),white)
+  add(new T.BoxGeometry(.16,1.92,.71).rotateX(-.32).translate(0,.88,-6.78),red)
+  add(new T.BoxGeometry(2.21,.095,.46).translate(0,.42,-5.38),red)
+  add(new T.CylinderGeometry(.085,.12,.75,8).translate(0,1.51,0),dark)
+  add(new T.SphereGeometry(.39,9,7).translate(0,-.79,1.69),dark)
+  for(const s of [-1,1]){
+    add(new T.BoxGeometry(.108,.1,3.72).translate(s*.93,-1.53,.17),dark)
+    for(const z of [-.83,.89])
+      add(new T.BoxGeometry(.076,.85,.089).rotateZ(.36*s).translate(s*.79,-1.16,z),dark)
+  }
+  const merged=mergeGeometries(parts)
+  parts.forEach(g=>g.dispose())
+  return merged
+}
+
 export default function HarbourLife(){
+  const helicopter=useRef<T.Group>(null)
+  const rotor=useRef<T.Mesh>(null)
+  const tail=useRef<T.Mesh>(null)
+  const body=useMemo(airframe,[])
   const boat=useRef<T.Mesh>(null)
   const flock=useRef<T.InstancedMesh>(null)
   const hull=useMemo(tender,[])
@@ -90,6 +125,13 @@ export default function HarbourLife(){
     const close=(camera.position.x-185)**2+(camera.position.z+145)**2<470**2
     if(mesh.parent)mesh.parent.visible=close
     if(!close)return
+    if(helicopter.current && rotor.current && tail.current){
+      const orbit=.115*t+.7
+      helicopter.current.position.set(185+132*Math.cos(orbit),78+6*Math.sin(2*orbit),-145+96*Math.sin(orbit))
+      helicopter.current.rotation.set(.046,Math.atan2(-132*Math.sin(orbit),96*Math.cos(orbit)),.15,'YXZ')
+      rotor.current.rotation.y=30*t
+      tail.current.rotation.x=93*t
+    }
     route(a,mesh.position)
     mesh.position.y=.057*Math.sin(t*2.3)
     mesh.rotation.set(-.03+.009*Math.sin(t*2),Math.atan2(-50*Math.sin(a),27*Math.cos(a)),.044,'YXZ')
@@ -121,6 +163,15 @@ export default function HarbourLife(){
     birds.instanceMatrix.needsUpdate=true
   })
   return <group>
+    <group ref={helicopter}>
+      <mesh geometry={body}><meshStandardMaterial vertexColors roughness={.44}/></mesh>
+      <mesh ref={rotor} position={[0,1.9,0]}>
+        <boxGeometry args={[11.8,.045,.26]}/><meshBasicMaterial color="#21303c" transparent opacity={.46} depthWrite={false}/>
+      </mesh>
+      <mesh ref={tail} position={[.19,.67,-6.82]}>
+        <boxGeometry args={[.055,1.81,.134]}/><meshBasicMaterial color="#32353a" transparent opacity={.64} depthWrite={false}/>
+      </mesh>
+    </group>
     <mesh ref={boat} geometry={hull}><meshStandardMaterial vertexColors roughness={.43}/></mesh>
     <mesh geometry={wake} frustumCulled={false}>
       <meshBasicMaterial vertexColors transparent depthWrite={false} side={T.DoubleSide}/>

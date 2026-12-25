@@ -40,13 +40,16 @@ float fbm(vec2 p) {
 }
 void main() {
   vec2 p = vW.xz / 2600.0 + vec2(uTime * 0.0035, uTime * 0.0012);
+  // Slow deformation across the wind direction breaks up rigid scrolling.
+  p += .033*vec2(sin(p.y*2.7+uTime*.019),cos(p.x*3.1-uTime*.014));
   float n = fbm(p);
   float cover = smoothstep(0.5, 0.78, n);
   if (cover < 0.01) discard;
   // a cheap sense of volume: sample a little towards the sun; thinner there means a lit edge
   float nS = fbm(p + normalize(uSun.xz + 1e-4) * 0.06);
   float lit = clamp(0.55 + (n - nS) * 2.5, 0.0, 1.0);
-  vec3 col = mix(uShade, uLit, lit);
+  float rim = max(0.0,n-nS)*(1.0-cover);
+  vec3 col = mix(uShade, uLit, lit) + uLit*rim*.78;
   // round the sun the edges glow
   vec3 dir = normalize(vW - cameraPosition);
   col += uLit * 0.6 * pow(max(dot(dir, uSun), 0.0), 8.0) * (1.0 - cover);
