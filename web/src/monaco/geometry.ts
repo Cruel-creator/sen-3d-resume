@@ -546,7 +546,10 @@ export function trackGeometries(m: Monaco) {
   const H = 7
   const BANDS: [number, number, THREE.Color][] = [
     [0, 0.9, new THREE.Color('#221f1c')],
-    [0.9, 4.6, new THREE.Color('#6b655a')],
+    [0.9, 1.68, new THREE.Color('#78746e')],
+    [1.68, 1.86, new THREE.Color('#90382a')],
+    [1.86, 1.95, new THREE.Color('#cf965a')],
+    [1.95, 4.6, new THREE.Color('#81796d')],
     [4.6, H, new THREE.Color('#312d29')],
   ]
   const CEIL = new THREE.Color('#1b1917')
@@ -575,6 +578,14 @@ export function trackGeometries(m: Monaco) {
           const up = 0.75 + 0.25 * (h1 / H)
           cp.copy(col).multiplyScalar(kp * up)
           cq.copy(col).multiplyScalar(kq * up)
+          // Daylight from the harbour gradually cools the last 60 metres.
+          const cool = THREE.MathUtils.smoothstep(i,b-30,b)
+          if (cool > 0) {
+            cp.b *= 1+cool*.72
+            cq.b *= 1+cool*.72
+            cp.g *= 1+cool*.34
+            cq.g *= 1+cool*.34
+          }
           // a = p bottom, b = p top, c = q bottom, d = q top; colour runs along the length (p -> q)
           tunnelWalls.push(px, p.y + h0, pz, qx, q.y + h0, qz, qx, q.y + h1, qz, px, p.y + h0, pz, qx, q.y + h1, qz, px, p.y + h1, pz)
           for (const c of [cp, cq, cq, cp, cq, cp]) tunnelCol.push(c.r, c.g, c.b)
@@ -703,19 +714,32 @@ export function palmGeometry() {
     p.setX(i, p.getX(i) + (y * y) / 90)
     p.setY(i, y)
   }
-  paint(trunk, '#8a6e4e')
+  // Sample the opaque stem for bark so crown and trunk stay in one batch.
+  for(let i=0;i<p.count;i++)trunk.attributes.uv.setXY(i,.5,.022)
+  paint(trunk, '#a98a69')
   parts.push(trunk)
-  for (let k = 0; k < 9; k++) {
-    const frond = new THREE.PlaneGeometry(0.9, 4.2, 1, 4)
-    const fp = frond.getAttribute('position') as THREE.BufferAttribute
-    for (let i = 0; i < fp.count; i++) {
-      const y = fp.getY(i) + 2.1
-      fp.setXYZ(i, fp.getX(i) * (1 - y / 5), -(y * y) / 7, y)
+  // Uneven crown tiers, folded along each spine with a serrated silhouette.
+  // Two strips per leaf keep the shared instanced mesh affordable.
+  for(let k=0;k<13;k++){
+    const a=k*2.39996, crown=k/12, reach=4.15-1.8*crown+.28*Math.sin(k*7)
+    const coords:number[]=[], idx:number[]=[], uv:number[]=[]
+    for(let j=0;j<=8;j++){
+      const t=j/8, width=.69-.12*crown
+      const y=9+(.84+crown*3.4)*Math.sin(t*1.67)-3.4*t*t*(1-crown*.57)
+      for(const side of [-1,0,1]){
+        uv.push(.5+side*.5,t)
+        coords.push(side*width+.19*Math.sin(t*3+k)*t,y-Math.abs(side)*width*.62,reach*t)
+      }
+      if(j) for(const n of [3*j-3,3*j-2])idx.push(n,n+3,n+1,n+1,n+3,n+4)
     }
-    frond.rotateY((k / 9) * Math.PI * 2)
-    frond.translate(0.9, 9, 0)
-    paint(frond, k % 2 ? '#4f7a35' : '#5f8c3e')
-    parts.push(frond)
+    const leaf=new THREE.BufferGeometry()
+    leaf.setAttribute('position',new THREE.Float32BufferAttribute(coords,3))
+    leaf.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
+    leaf.setIndex(idx)
+    leaf.computeVertexNormals()
+    leaf.rotateY(a).translate(.9,0,0)
+    paint(leaf,['#3b693f','#5c873e','#799845','#9caa54'][Math.floor(crown*3.99)])
+    parts.push(leaf)
   }
   const g = mergeGeometries(
     parts.map((x) => (x.index ? x.toNonIndexed() : x)),
@@ -756,16 +780,32 @@ export function yachtGeometry() {
   stripe.scale(1.01, 1, 1.01)
   stripe.translate(0, 0.0, 0)
   paint(stripe, '#1d2a44')
-  const deck1 = new THREE.BoxGeometry(0.17, 0.05, 0.5)
-  deck1.translate(0, 0.095, -0.08)
-  paint(deck1, '#f2f2ee')
-  const glass = new THREE.BoxGeometry(0.175, 0.022, 0.42)
-  glass.translate(0, 0.1, -0.06)
-  paint(glass, '#22313b')
-  const deck2 = new THREE.BoxGeometry(0.13, 0.04, 0.3)
-  deck2.translate(0, 0.14, -0.12)
-  paint(deck2, '#fbfbf8')
-  const g = mergeGeometries([hull, stripe, deck1, glass, deck2].map((x) => (x.index ? x.toNonIndexed() : x)), false)!
+  // White overhangs, recessed tinted bands and aft teak decks. All boats
+  // still share one geometry; no transparent surfaces or extra material passes.
+  const parts: THREE.BufferGeometry[] = [hull,stripe]
+  function cabin(w:number,h:number,d:number,y:number,z:number,color:string,taper=0) {
+    const geo=new THREE.BoxGeometry(w,h,d)
+    const v=geo.getAttribute('position')
+    for(let i=0;i<v.count;i++){
+      if(v.getY(i)>0) v.setXYZ(i,v.getX(i)*(1-taper),v.getY(i),v.getZ(i)*(1-taper))
+    }
+    geo.translate(0,y,z)
+    paint(geo,color)
+    parts.push(geo)
+  }
+  cabin(.196,.005,.26,.072,-.35,'#b78b62')
+  cabin(.162,.009,.045,.024,-.52,'#e2d7c8')
+  for(let level=0;level<2;level++){
+    const y=.07+level*.056, w=.187-level*.04, d=.54-level*.18
+    cabin(w,.014,d,y+.007,-.067,'#e2e6e6')
+    cabin(w,.035,d,y+.031,-.067,'#193746',.135)
+    cabin(w+.013,.009,d+.024,y+.052,-.087,'#fffaf0')
+  }
+  cabin(.073,.036,.048,.196,-.14,'#fafaf6',.32)
+  cabin(.105,.009,.014,.221,-.14,'#172f46')
+  cabin(.006,.069,.006,.232,-.14,'#f4efe4')
+  cabin(.043,.023,.004,.251,-.14,'#c32738')
+  const g = mergeGeometries(parts.map(x=>x.index?x.toNonIndexed():x),false)!
   g.computeVertexNormals()
   return g
 }
@@ -845,8 +885,11 @@ export function mountainGeometry(m: Monaco) {
     const z = p.getZ(i) - D / 2 + zEdge + 60
     const depth = Math.max(0, (zEdge + 60 - z) / D) // 0 at the city edge, 1 far
     const edgeH = m.heightAt(THREE.MathUtils.clamp(x, m.bounds.minX, m.bounds.maxX), zEdge + 4)
-    const ridge = fbm(x / 900, z / 700)
-    const h = edgeH - 8 + Math.pow(depth, 0.7) * (380 + 820 * ridge) + ridge * 40 * Math.min(1, depth * 8)
+    const ridge = fbm(x / 900 + .19 * vnoise(x/350,z/400), z / 700) + .052 * (fbm(x/170,z/210)-.5)
+    // Eroded gullies split the near foothills without shifting the city seam.
+    const channel = Math.abs(vnoise(x/265+ridge*.36,z/530)-.5)
+    const ravine = (1-THREE.MathUtils.smoothstep(channel,.015,.13))*THREE.MathUtils.smoothstep(depth,.01,.18)
+    const h = edgeH - 8 - ravine*43 + Math.pow(depth, 0.7) * (380 + 820 * ridge) + ridge * 40 * Math.min(1, depth * 8)
     // drop to the sea far east and west so the coast reads as a curve, not a wall
     const fall = THREE.MathUtils.smoothstep(Math.abs(x - 300), 2600, 4400)
     H[i] = h * (1 - fall) - 30 * fall
@@ -858,7 +901,9 @@ export function mountainGeometry(m: Monaco) {
   for (let i = 0; i < p.count; i++) {
     const slope = 1 - nrm.getY(i)
     const t = vnoise(p.getX(i) / 60, p.getZ(i) / 60)
-    tmpC.copy(scrub).lerp(scrub2, t).lerp(rock, Math.min(1, slope * 2.2 + Math.max(0, (H[i] - 700) / 500)))
+    const band = fbm(p.getX(i)/240, p.getZ(i)/130+H[i]/105)
+    const bare = THREE.MathUtils.smoothstep(slope+.26*band+Math.max(0,H[i]-580)/1200,.19,.52)
+    tmpC.copy(scrub).lerp(scrub2,t).lerp(rock,bare).multiplyScalar(.56+.45*t+.36*band)
     col[i * 3] = tmpC.r
     col[i * 3 + 1] = tmpC.g
     col[i * 3 + 2] = tmpC.b

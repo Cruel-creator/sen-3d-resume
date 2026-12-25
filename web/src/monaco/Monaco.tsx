@@ -13,6 +13,7 @@ import Post, { look } from './post'
 import { night } from './textures'
 import { placeStops, StopGantries, type PlacedStop } from './stops'
 import { loadMonaco, type Monaco as MonacoData } from './data'
+import CircuitArt from './CircuitArt'
 import World from './World'
 import Landmarks from './landmarks'
 import Sound, { toggleSound, useSound } from './sound'
@@ -55,6 +56,7 @@ function Governor({ min, max }: { min: number; max: number }) {
       g.skip-- // ignore the first seconds (textures uploading, shaders finishing)
       return
     }
+    if (fps <= 58) g.good = 0
     if (fps < 50 && g.dpr > min) {
       g.dpr = Math.max(min, g.dpr * (fps < 35 ? 0.8 : 0.9))
       g.good = 0
@@ -313,7 +315,7 @@ function Hud({ m, stops, cam, onCam }: { m: MonacoData; stops: PlacedStop[]; cam
       set('last', fmt(tele.lastMs))
       set('best', fmt(tele.bestMs))
       set('next', tele.next)
-      set('nextM', `${Math.round(tele.nextM / 10) * 10} m`)
+      set('nextM', `${tele.nextM < 50 ? Math.round(tele.nextM) : Math.round(tele.nextM / 10) * 10} m`)
       // screen readers hear each finished lap once, not a clock ticking every frame
       if (tele.lastMs) set('say', `Lap complete in ${fmt(tele.lastMs)}. Best ${fmt(tele.bestMs)}.`)
       if (r.rpm.current) r.rpm.current.style.transform = `scaleX(${tele.rpm.toFixed(3)})`
@@ -510,6 +512,7 @@ export default function Monaco() {
             shadow-camera-far={1200}
           />
           <World m={m} />
+          <CircuitArt m={m} />
           <Landmarks m={m} cast={q.cityShadows} />
           <StopGantries m={m} stops={stops} />
           <Drive m={m} cam={cam} stops={stops} />

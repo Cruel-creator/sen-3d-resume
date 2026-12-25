@@ -3,6 +3,12 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { BakedAo, Monaco } from './data'
+import { groves } from './groves'
+import { promenades } from './promenades'
+import palmAtlas from './palmAtlas'
+import HarbourLife from './HarbourLife'
+import { limestone, palmBreeze } from './coastalLight'
+import Marina, { marina } from './Marina'
 import { buildWorld } from './build'
 import { quality } from './quality'
 import { patchCrowdSeats, Spectators } from './crowd'
@@ -27,7 +33,7 @@ function patchSwell(mat: THREE.MeshStandardMaterial) {
         #ifdef USE_INSTANCING
           vec3 ip = vec3(instanceMatrix[3]);
           float ph = ip.x * 0.13 + ip.z * 0.07;
-          transformed.y += sin(uTime * 0.7 + ph) * 0.12 + transformed.x * sin(uTime * 0.9 + ph * 1.7) * 0.03;
+          transformed.y += sin(uTime * 0.7 + ph) * 0.085 / max(1., length(instanceMatrix[1].xyz)) + transformed.x * sin(uTime * 0.9 + ph * 1.7) * 0.03;
         #endif`,
       )
   }
@@ -69,7 +75,7 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
     const trees = treeMatrices(m, g.buildings, high ? 4200 : 1400)
     const s0 = { geo: treeGeometries(), trees, lamps: lampMatrices(m), lamp: lampGeometry(), lens: lampLens(), pool: lampPool(), roofs: rooftopGeometry(g.buildings), balconies: balconyGeometry(g.buildings) }
     // the rooftop kit and balconies are one mesh each across the whole city: cut them into culled tiles
-    return { ...s0, roofTiles: splitIntoTiles(s0.roofs, TILE), slabTiles: splitIntoTiles(s0.balconies.slabs, TILE), railTiles: splitIntoTiles(s0.balconies.rails, TILE) }
+    return { ...s0, groves: high ? groves(g.mountains,m.bounds.minZ) : null, streetTiles: splitIntoTiles(promenades(m,g.buildings),120), roofTiles: splitIntoTiles(s0.roofs, TILE), slabTiles: splitIntoTiles(s0.balconies.slabs, TILE), railTiles: splitIntoTiles(s0.balconies.rails, TILE) }
   }, [m, g, high])
   const mats = useMemo(
     () => ({
@@ -95,12 +101,15 @@ function Scenery({ m, g, high }: { m: Monaco; g: ReturnType<typeof buildWorld>; 
   })
   return (
     <>
+      {s.groves && <mesh geometry={s.groves} material={mats.tree} />}
+      <StreetProps m={m} buildings={g.buildings} cast={high} stands={g.stands} trees={s.trees.matrices} />
       <Trees geometry={s.geo.pine} matrices={s.trees.matrices.pine} colours={s.trees.colours.pine} material={mats.tree} far={1100} />
       <Trees geometry={s.geo.cypress} matrices={s.trees.matrices.cypress} colours={s.trees.colours.cypress} material={mats.tree} far={900} />
       <Trees geometry={s.geo.bush} matrices={s.trees.matrices.bush} colours={s.trees.colours.bush} material={mats.tree} far={450} />
       <Instances geometry={s.lamp} matrices={s.lamps.lamps} material={mats.lamp} cast={high} far={500} />
       <Instances geometry={s.lens} matrices={s.lamps.lamps} material={mats.lens} cast={false} far={500} />
       <Instances geometry={s.pool} matrices={s.lamps.pools} material={mats.pool} cast={false} far={400} />
+      <Tiled tiles={s.streetTiles} material={mats.slab} cast={high} far={145} />
       <Tiled tiles={s.roofTiles} material={mats.roof} far={900} />
       <Tiled tiles={s.slabTiles} material={mats.slab} cast={high} far={700} />
       {/* see-through glass is the costly part: weak GPUs keep the slabs and skip the rails */}
@@ -185,6 +194,7 @@ function Sea({ fancy, m, yachts }: { fancy: boolean; m: Monaco; yachts: THREE.Ma
     return mat
   }, [fancy, tex, tex2, shore])
   useEffect(() => () => material.dispose(), [material])
+  useEffect(() => () => {tex.dispose();tex2.dispose()}, [tex,tex2])
   useEffect(() => () => shore.map.dispose(), [shore])
   // high tier: the city mirrored in the harbour. Every other frame the scene is drawn again, small, from a
   // camera mirrored below the water (clipped at the waterline, out to 1.5 km); the water samples it.
@@ -200,6 +210,8 @@ function Sea({ fancy, m, yachts }: { fancy: boolean; m: Monaco; yachts: THREE.Ma
             dir: new THREE.Vector3(),
             up: new THREE.Vector3(),
             frame: 0,
+            meanFrame: 1/60,
+            stride: 2,
           }
         : null,
     [fancy],
@@ -214,10 +226,16 @@ function Sea({ fancy, m, yachts }: { fancy: boolean; m: Monaco; yachts: THREE.Ma
       refl.rt.dispose()
     }
   }, [refl])
-  useFrame(({ gl, scene, camera }) => {
+  useFrame(({ gl, scene, camera },dt) => {
     if (!refl || !sea.current) return
     const c = camera as THREE.PerspectiveCamera
-    if (++refl.frame % 2 || c.position.y < 0.5) return
+    // Use the existing reflection for one more frame under sustained load.
+    // Hysteresis prevents oscillation near the threshold.
+    refl.meanFrame += .045*(Math.min(.065,dt)-refl.meanFrame)
+    if(refl.meanFrame>1/45) refl.stride=3
+    else if(refl.meanFrame<1/54) refl.stride=2
+    if (++refl.frame < refl.stride || c.position.y < 0.5) return
+    refl.frame=0
     const m = refl.cam
     m.fov = c.fov
     m.aspect = c.aspect
@@ -289,6 +307,8 @@ const ROAD_TILE: [number, number] = [2.5, 5]
 
 export default function World({ m }: { m: Monaco }) {
   const g = useMemo(() => buildWorld(m), [m])
+  const boats = useMemo(() => marina(m), [m])
+  const shadows = useMemo(() => [...g.yachts, ...boats.map(b=>b.mask)], [g,boats])
 
   const mats = useMemo(() => {
     // strong GPUs get the 1024-per-tile atlas; phones and integrated GPUs keep 512 (a quarter of the memory)
@@ -340,6 +360,16 @@ export default function World({ m }: { m: Monaco }) {
       out.asphalt.color.set('#c9ccd2')
     }
     // real aggregate under the painted lines: the canvas map keeps the markings, the photo adds the stone
+    const leafMap=new THREE.TextureLoader().load(palmAtlas)
+    leafMap.anisotropy=4
+    out.palm.map=leafMap
+    out.palm.alphaTest=.29
+    out.palm.emissive.setHex(0x070c04)
+    if(quality().tier==='high') limestone(out.mountains)
+    palmBreeze(out.palm,window.matchMedia('(prefers-reduced-motion: reduce)').matches ? { value: 0 } : swell.uTime)
+    if (quality().tier === 'high') {
+      for (const mat of [out.walls, out.tower]) mat.defines = { ...mat.defines, COASTAL_GLASS: 1 }
+    }
     patchFacade(out.walls, fine ? photoTexture('plastered_wall_02_nor_gl_1k.webp', [1, 1]) : undefined)
     patchTowerWindows(out.tower)
     if (fine) {
@@ -356,6 +386,7 @@ export default function World({ m }: { m: Monaco }) {
     return out
   }, [])
 
+  useEffect(()=>()=>mats.palm.map?.dispose(),[mats])
   const postGeo = useMemo(() => new THREE.CylinderGeometry(0.05, 0.05, 4.4, 5), [])
   useMemo(() => patchSwell(mats.yacht as THREE.MeshStandardMaterial), [mats])
   useFrame((st) => {
@@ -410,7 +441,9 @@ export default function World({ m }: { m: Monaco }) {
 
   return (
     <group>
-      <Sea fancy={q.fancySea} m={m} yachts={g.yachts} />
+      <Sea fancy={q.fancySea} m={m} yachts={shadows} />
+      <Marina boats={boats} />
+      <HarbourLife />
       <Tiled tiles={t.terrain} material={mats.terrain} />
       <mesh geometry={g.mountains} material={mats.mountains} />
       <Tiled tiles={t.green} material={mats.green} />
@@ -438,7 +471,7 @@ export default function World({ m }: { m: Monaco }) {
       <Instances geometry={postGeo} matrices={g.track.posts} material={mats.post} cast={false} far={350} />
       <Instances geometry={g.palm} matrices={g.palms} material={mats.palm} cast={city} far={800} />
       <Scenery m={m} g={g} high={q.tier === 'high'} />
-      <StreetProps m={m} buildings={g.buildings} cast={city} />
+
       <Instances geometry={g.yacht} matrices={g.yachts} material={mats.yacht} cast={city} far={1400} />
       <DrawDistance />
     </group>

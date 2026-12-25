@@ -21,7 +21,7 @@ interface GameState {
   visit: (id: string) => void
   closeStop: () => void
   reopen: (id: string) => void
-  crossLine: () => void
+  crossLine: (elapsedMs?: number) => void
   setToast: (t: string | null) => void
   setRadio: (open: boolean) => void
   setTelemetry: (speedKmh: number, x: number, z: number) => void
@@ -48,14 +48,14 @@ export const useGame = create<GameState>((set, get) => ({
   },
   closeStop: () => set({ activeStop: null, pinned: false }),
   reopen: (id) => set((s) => ({ activeStop: s.activeStop === id ? null : id, pinned: true })),
-  crossLine: () => {
+  crossLine: (elapsedMs) => {
     const { visited, lapStart, phase } = get()
     if (phase !== 'racing') return
     if (visited.length === STOPS.length) {
       set({
         phase: 'finished',
         activeStop: null,
-        lapTime: lapStart ? (performance.now() - lapStart) / 1000 : null,
+        lapTime: elapsedMs !== undefined ? elapsedMs / 1000 : lapStart ? (performance.now() - lapStart) / 1000 : null,
       })
     } else if (visited.length > 0) {
       const missed = STOPS.filter((s) => !visited.includes(s.id)).map((s) => s.corner)
